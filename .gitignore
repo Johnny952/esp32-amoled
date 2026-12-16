@@ -1,0 +1,7 @@
+# Artefactos de compilación (se regeneran)
+amoled/out/
+amoled/bootloader/build/
+amoled/bootloader/sdkconfig.old
+
+# TamaPoke es un repositorio git propio (rama amoled-multiboot); ver amoled/README.md
+amoled/TamaPoke/
