@@ -5,3 +5,7 @@ amoled/bootloader/sdkconfig.old
 
 # TamaPoke es un repositorio git propio (rama amoled-multiboot); ver amoled/README.md
 amoled/TamaPoke/
+
+# PlatformIO: build del cubo y herramientas descargadas (core_dir)
+firmware/.pio/
+.tools/
