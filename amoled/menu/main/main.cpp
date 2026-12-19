@@ -21,6 +21,7 @@
 
 #include "Drawpanel.hpp"
 #include "Game2048.hpp"
+#include "Maze.hpp"
 #include "MusicPlayer.hpp"
 #include "Settings.hpp"
 #include "SpecAnalyzer.hpp"
@@ -695,6 +696,10 @@ extern "C" void app_main(void)
     ESP_UTILS_CHECK_FALSE_EXIT(
         install_app(apps::Game2048::requestInstance(), "2048"),
         "Install 2048 failed"
+    );
+    ESP_UTILS_CHECK_FALSE_EXIT(
+        install_app(apps::Maze::requestInstance(), "Laberinto"),
+        "Install Laberinto failed"
     );
 
     refresh_boot_loading(boot_loading, "Starting status services...", 96);

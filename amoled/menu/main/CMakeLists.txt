@@ -10,6 +10,7 @@ idf_component_register(
         espressif__esp_lvgl_adapter
         Game2048
         Gravitysphere
+        Maze
         MusicPlayer
         Settings
         SpecAnalyzer

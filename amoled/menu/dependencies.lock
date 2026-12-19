@@ -573,6 +573,6 @@ direct_dependencies:
 - waveshare/esp32_s3_touch_amoled_1_75
 - waveshare/esp_lcd_touch_cst9217
 - waveshare/qmi8658
-manifest_hash: 5d3056424d982c57503747f9426395420df7d32b16be77ce78ba3bb51c3c4519
+manifest_hash: 46e98de4bed013fc630f9bb575bf0557e891aa501d1e730268f689fc4665acbd
 target: esp32s3
 version: 2.0.0
