@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: CC0-1.0
  */
 
+#include <cstring>
 #include <ctime>
 #include <atomic>
 #include <new>
@@ -24,6 +25,7 @@
 #include "Maze.hpp"
 #include "MusicPlayer.hpp"
 #include "Pomodoro.hpp"
+#include "ScreenClock.hpp"
 #include "Settings.hpp"
 #include "SpecAnalyzer.hpp"
 #include "TamaPokeLauncher.hpp"
@@ -505,6 +507,8 @@ esp_err_t init_nvs()
     return result;
 }
 
+Phone *clock_phone = nullptr;
+
 void update_status_bar_clock(lv_timer_t *timer)
 {
     auto *phone = static_cast<Phone *>(lv_timer_get_user_data(timer));
@@ -522,6 +526,27 @@ void update_status_bar_clock(lv_timer_t *timer)
         return;
     }
     status_bar->setClock(time_info.tm_hour, time_info.tm_min);
+}
+
+// Dónde está el usuario, para saber si el reloj puede cubrir la pantalla.
+apps::ScreenClock::Place clock_place()
+{
+    using Place = apps::ScreenClock::Place;
+    const systems::base::App *app = clock_phone->getManager().getActiveApp();
+    if (app == nullptr) {
+        return Place::Menu;
+    }
+    // Se miran, se escuchan o se usan sin tocar la pantalla. Settings muestra el QR del WiFi y entrena la voz.
+    for (const char *name : {"AIChats", "SpecAnalyzer", "Gravitysphere", "Settings", "Reloj"}) {
+        if (strcmp(app->getName(), name) == 0) {
+            return Place::Busy;
+        }
+    }
+    // En marcha ya muestra su cuenta, atenuada.
+    if (app == apps::Pomodoro::requestInstance() && apps::Pomodoro::requestInstance()->running()) {
+        return Place::Busy;
+    }
+    return Place::App;
 }
 
 }  // namespace
@@ -706,11 +731,19 @@ extern "C" void app_main(void)
         install_app(apps::Pomodoro::requestInstance(), "Pomodoro"),
         "Install Pomodoro failed"
     );
+    ESP_UTILS_CHECK_FALSE_EXIT(
+        install_app(apps::ScreenClock::requestInstance(), "Reloj"),
+        "Install Reloj failed"
+    );
 
     refresh_boot_loading(boot_loading, "Starting status services...", 96);
     {
         LvLockGuard gui_guard;
         lv_timer_create(update_status_bar_clock, 1000, phone);
+        clock_phone = phone;
+        if (!apps::ScreenClock::requestInstance()->startWatching(clock_place)) {
+            ESP_UTILS_LOGE("Start screen clock failed");
+        }
         status_bar = phone->getDisplay().getStatusBar();
 
         // The adapter starts before Brookesia builds its object tree.  Invalidate

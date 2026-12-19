@@ -13,6 +13,7 @@ idf_component_register(
         Maze
         MusicPlayer
         Pomodoro
+        ScreenClock
         Settings
         SpecAnalyzer
         TamaPokeLauncher

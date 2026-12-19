@@ -13,6 +13,8 @@ class Pomodoro : public systems::phone::App {
 public:
     static Pomodoro *requestInstance(bool use_status_bar = false, bool use_navigation_bar = false);
 
+    bool running() const { return _clock.running(); }
+
 protected:
     Pomodoro(bool use_status_bar, bool use_navigation_bar);
 

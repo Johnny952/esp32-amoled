@@ -407,6 +407,7 @@ void Maze::onFrame()
     if (_state != State::Playing && _state != State::Falling) {
         return;
     }
+    lv_display_trigger_activity(nullptr);    // se juega sin tocar: que no aparezca el reloj
     _elapsed_ms += elapsed;
     if (_state == State::Falling) {
         return;
