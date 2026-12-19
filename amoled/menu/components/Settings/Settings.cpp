@@ -112,6 +112,7 @@ namespace esp_brookesia::apps
 
         settings_ui::add_section(list1, "Media", style_list_text);
         add_button_with_arrow(&sound, "Sound");
+        add_button_with_arrow(&sound, "Frase de voz");
         add_button_with_arrow(&backlights, "Display");
 
         settings_ui::add_section(list1, "System", style_list_text);
@@ -181,6 +182,10 @@ namespace esp_brookesia::apps
         {
             lv_async_call(open_page_async_cb, (void *)"Sound");
         }
+        else if (strcmp(txt, "Frase de voz") == 0)
+        {
+            lv_async_call(open_page_async_cb, (void *)"Frase de voz");
+        }
         else if (strcmp(txt, "Display") == 0)
         {
             lv_async_call(open_page_async_cb, (void *)"Display");
@@ -213,6 +218,11 @@ namespace esp_brookesia::apps
             active_page = ActivePage::Sound;
             SoundPage::requestInstance(false, false)->run();
         }
+        else if (strcmp(page_name, "Frase de voz") == 0)
+        {
+            active_page = ActivePage::WakePhrase;
+            WakePhrasePage::requestInstance(false, false)->run();
+        }
         else if (strcmp(page_name, "Display") == 0)
         {
             active_page = ActivePage::Display;
@@ -244,6 +254,9 @@ namespace esp_brookesia::apps
             break;
         case ActivePage::Sound:
             SoundPage::requestInstance(false, false)->close();
+            break;
+        case ActivePage::WakePhrase:
+            WakePhrasePage::requestInstance(false, false)->close();
             break;
         case ActivePage::Display:
             DisplayPage::requestInstance(false, false)->close();

@@ -230,9 +230,12 @@ private:
     bool _server_error_shown = false;
     std::atomic<uint32_t> _turn_rms_max{0};      // nivel de la grabación, para el registro
     std::atomic<uint32_t> _turn_loud_frames{0};
+    std::atomic<uint32_t> _turn_voice_frames{0};     // con voz, según el volumen de este turno
+    std::atomic<uint32_t> _turn_silent_frames{0};    // seguidos, desde la última voz
     std::atomic<uint32_t> _playback_peak{0};     // del último fragmento, para animar los ojos
     uint32_t _playback_turn_peak = 0;            // antes de amplificar, para el registro
     bool _user_text_received = false;
+    TickType_t _phrase_tick = 0;                 // inicio de una grabación abierta con la frase; 0 si fue el botón
     TickType_t _processing_tick = 0;    // desde cuándo se espera la respuesta
     char _emotion[32] = {"neutral"};
 
@@ -275,6 +278,7 @@ private:
     esp_err_t openAudioChannel();
     esp_err_t startAutoStopTurn(const char *wake_word = nullptr);
     bool startListening(ListenMode mode, const char *wake_word = nullptr);
+    void startManualRecording();
     void finishListening();
     esp_err_t stopUplink(bool notify_server);
     void cancelManualConversation();

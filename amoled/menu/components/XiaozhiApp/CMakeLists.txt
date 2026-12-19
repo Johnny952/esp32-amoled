@@ -12,6 +12,9 @@ set(PROJ_SRCS_CPP
     "XiaozhiClient.cpp"
     "XiaozhiDeveloperTools.cpp"
     "XiaozhiFace.cpp"
+    "VoiceRecorder.cpp"
+    "PhraseMatcher.cpp"
+    "WakePhrase.cpp"
     "XiaozhiLocalization.cpp"
     "XiaozhiUi.cpp"
 )

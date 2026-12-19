@@ -14,6 +14,7 @@
 #include "./ui/PhoneWifiPage.hpp"
 #include "./ui/PowerPage.hpp"
 #include "./ui/SoundPage.hpp"
+#include "./ui/WakePhrasePage.hpp"
 #include "./ui/WlanPage.hpp"
 
 namespace esp_brookesia::apps
@@ -47,6 +48,7 @@ namespace esp_brookesia::apps
             Wlan,
             PhoneWifi,
             Sound,
+            WakePhrase,
             Display,
             Power,
             About,

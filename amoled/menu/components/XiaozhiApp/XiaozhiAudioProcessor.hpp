@@ -20,6 +20,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "model_path.h"
+#include "PhraseMatcher.hpp"
 
 namespace esp_brookesia::apps {
 
@@ -57,6 +58,9 @@ public:
     bool enableVoiceProcessing(bool enable);
 
     bool isReady() const;
+
+    /** True when it listens for the phrase taught by the user instead of WakeNet. */
+    bool usesTaughtPhrase() const { return uses_taught_phrase_.load(); }
 
     /** Number of frames per channel preferred by one AFE feed call. */
     size_t getFeedFrames() const;
@@ -112,12 +116,20 @@ private:
     PcmFrameCallback pcm_frame_callback_;
     VadCallback vad_callback_;
 
+    std::atomic<bool> uses_taught_phrase_{false};
+    std::atomic<bool> phrase_reset_{false};
+    PhraseModel phrase_;
+    PhraseSegmenter phrase_segmenter_;
+    float phrase_threshold_ = 0;
+
     bool createAfe();
     void releaseResources();
+    void disableWakeNet();
     void resetIfInactive();
     void cacheWakeWordPcm(const afe_fetch_result_t *result);
     void handlePcm(const afe_fetch_result_t *result);
     void handleWakeWord(const afe_fetch_result_t *result);
+    bool isTaughtPhrase(const afe_fetch_result_t *result);
     void handleVoice(const afe_fetch_result_t *result);
     void processingLoop();
 

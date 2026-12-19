@@ -5,6 +5,7 @@
  */
 
 #include "XiaozhiAudioProcessor.hpp"
+#include "WakePhrase.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -171,7 +172,7 @@ bool XiaozhiAudioProcessor::shutdown()
     {
         SemaphoreLock afe_lock(afe_mutex_);
         if (afe_lock && afe_iface_ && afe_data_) {
-            afe_iface_->disable_wakenet(afe_data_);
+            disableWakeNet();
         }
     }
 
@@ -269,11 +270,14 @@ bool XiaozhiAudioProcessor::enableWakeWord(bool enable)
             wake_word_cache_size_ = 0;
             wake_word_cache_write_ = 0;
         }
-        afe_iface_->enable_wakenet(afe_data_);
+        phrase_reset_.store(true);
+        if (!uses_taught_phrase_.load()) {
+            afe_iface_->enable_wakenet(afe_data_);
+        }
         xEventGroupSetBits(event_group_, EVENT_WAKE_WORD_ENABLED);
     } else {
         xEventGroupClearBits(event_group_, EVENT_WAKE_WORD_ENABLED);
-        afe_iface_->disable_wakenet(afe_data_);
+        disableWakeNet();
     }
 
     if (!enable) {
@@ -418,6 +422,14 @@ bool XiaozhiAudioProcessor::createAfe()
         models_->num, static_cast<unsigned long>(model_partition->address)
     );
 
+    const bool taught_phrase = wake_phrase::load(phrase_);
+    uses_taught_phrase_.store(taught_phrase);
+    if (taught_phrase) {
+        phrase_threshold_ = wake_phrase::threshold(phrase_);
+        phrase_reset_.store(true);
+        ESP_LOGI(TAG, "Listening for the taught phrase (threshold=%.3f)", phrase_threshold_);
+    }
+
     char *wakenet_model = esp_srmodel_filter(models_, ESP_WN_PREFIX, nullptr);
     if (!wakenet_model) {
         ESP_LOGE(TAG, "No WakeNet model found");
@@ -459,8 +471,8 @@ bool XiaozhiAudioProcessor::createAfe()
     if (vad_model) {
         config->vad_model_name = vad_model;
     }
-    config->wakenet_init = true;
-    config->wakenet_model_name = wakenet_model;
+    config->wakenet_init = !taught_phrase;
+    config->wakenet_model_name = taught_phrase ? nullptr : wakenet_model;
     config->agc_init = false;   // this AFE pipeline ignores it; XiaozhiApp applies the gain
     config->memory_alloc_mode = AFE_MEMORY_ALLOC_MORE_PSRAM;
 
@@ -477,7 +489,7 @@ bool XiaozhiAudioProcessor::createAfe()
         return false;
     }
 
-    afe_iface_->disable_wakenet(afe_data_);
+    disableWakeNet();
     feed_frames_.store(static_cast<size_t>(afe_iface_->get_feed_chunksize(afe_data_)));
     if (feed_frames_.load() == 0) {
         ESP_LOGE(TAG, "AFE returned an invalid feed size");
@@ -646,13 +658,16 @@ void XiaozhiAudioProcessor::handleWakeWord(const afe_fetch_result_t *result)
         return;
     }
     cacheWakeWordPcm(result);
-    if (result->wakeup_state != WAKENET_DETECTED) {
+    const bool taught_phrase = uses_taught_phrase_.load();
+    if (taught_phrase ? !isTaughtPhrase(result) : result->wakeup_state != WAKENET_DETECTED) {
         return;
     }
 
     std::string wake_word = wakenet_model_name_;
     int model_index = result->wakenet_model_index - 1;
-    if (model_index >= 0 && model_index < static_cast<int>(wake_words_.size())) {
+    if (taught_phrase) {
+        wake_word = "taught phrase";
+    } else if (model_index >= 0 && model_index < static_cast<int>(wake_words_.size())) {
         wake_word = wake_words_[model_index];
     } else if (!wake_words_.empty()) {
         ESP_LOGW(
@@ -671,7 +686,7 @@ void XiaozhiAudioProcessor::handleWakeWord(const afe_fetch_result_t *result)
             return;
         }
         xEventGroupClearBits(event_group_, EVENT_WAKE_WORD_ENABLED);
-        afe_iface_->disable_wakenet(afe_data_);
+        disableWakeNet();
     }
 
     ESP_LOGI(TAG, "Wake word detected: %s", wake_word.c_str());
@@ -679,6 +694,32 @@ void XiaozhiAudioProcessor::handleWakeWord(const afe_fetch_result_t *result)
     if (callback) {
         callback(wake_word);
     }
+}
+
+void XiaozhiAudioProcessor::disableWakeNet()
+{
+    if (!uses_taught_phrase_.load()) {
+        afe_iface_->disable_wakenet(afe_data_);
+    }
+}
+
+bool XiaozhiAudioProcessor::isTaughtPhrase(const afe_fetch_result_t *result)
+{
+    if (phrase_reset_.exchange(false)) {
+        phrase_segmenter_.reset();
+    }
+    if (!result->data || result->data_size <= 0 ||
+            phrase_segmenter_.feed(result->data, result->data_size / sizeof(int16_t)) !=
+                PhraseSegmenter::Event::Complete) {
+        return false;
+    }
+    PhraseFeatures features;
+    if (!PhraseModel::extract(phrase_segmenter_.samples(), features)) {
+        return false;
+    }
+    const float score = phrase_.score(features);
+    ESP_LOGI(TAG, "Phrase score=%.3f threshold=%.3f peak=%d", score, phrase_threshold_, phrase_segmenter_.peak());
+    return score < phrase_threshold_;
 }
 
 void XiaozhiAudioProcessor::handleVoice(const afe_fetch_result_t *result)

@@ -57,6 +57,11 @@ constexpr uint32_t PREROLL_QUEUE_TIMEOUT_MS = 5000;
 constexpr uint32_t PREROLL_ENCODE_TIMEOUT_MS = 15000;
 constexpr uint32_t UPLINK_FIRST_PACKET_TIMEOUT_MS = 3000;
 constexpr uint32_t TRANSCRIPTION_TIMEOUT_MS = 12000;
+constexpr uint32_t PHRASE_SILENCE_TIMEOUT_MS = 8000;    // dijo la frase y nada más
+constexpr uint32_t PHRASE_RECORDING_LIMIT_MS = 20000;
+constexpr uint32_t END_OF_QUESTION_MS = 1000;            // silencio que termina la pregunta
+constexpr uint32_t MIN_QUESTION_MS = 240;                // menos que esto es un ruido suelto
+constexpr uint32_t MIN_VOICE_RMS = 300;
 constexpr int32_t VOICE_GAIN = 3;          // el servidor descarta la voz que llega baja
 constexpr uint32_t LOUD_FRAME_RMS = 800;   // umbral de voz del servidor
 constexpr int32_t PLAYBACK_GAIN = 2;       // +6 dB a la voz del servidor
@@ -990,6 +995,23 @@ void XiaozhiApp::controlLoop()
                         "No te escuché bien. Prueba otra vez, más cerca."
                 );
             }
+            if (_phrase_tick != 0 && _listen_mode == ListenMode::Manual &&
+                    _state.load() == State::Listening) {
+                const TickType_t elapsed = xTaskGetTickCount() - _phrase_tick;
+                const bool spoke =
+                    _turn_voice_frames.load() * CHAT_FRAME_DURATION_MS >= MIN_QUESTION_MS;
+                const uint32_t silence_ms =
+                    _turn_silent_frames.load() * CHAT_FRAME_DURATION_MS;
+                if (!spoke && elapsed >= pdMS_TO_TICKS(PHRASE_SILENCE_TIMEOUT_MS)) {
+                    ESP_UTILS_LOGI("Nothing was said after the phrase");
+                    cancelManualConversation();
+                } else if (spoke && silence_ms >= END_OF_QUESTION_MS) {
+                    ESP_UTILS_LOGI("End of the question detected");
+                    finishListening();
+                } else if (elapsed >= pdMS_TO_TICKS(PHRASE_RECORDING_LIMIT_MS)) {
+                    finishListening();
+                }
+            }
             TickType_t uplink_started = _uplink_started_tick.load();
             if (uplink_started != 0 &&
                     _state.load() == State::Listening &&
@@ -1075,11 +1097,7 @@ void XiaozhiApp::handleControlEvent(const ControlEvent &event)
         if (_state.load() == State::ActivationRequired) {
             announceActivation(true);
         } else if (_state.load() == State::Ready) {
-            clearConversationUi();
-            _turn_rms_max.store(0);
-            _turn_loud_frames.store(0);
-            _user_text_received = false;
-            startListening(ListenMode::Manual);
+            startManualRecording();
         } else if (_state.load() == State::Listening &&
                    _listen_mode == ListenMode::Manual) {
             finishListening();
@@ -1102,7 +1120,12 @@ void XiaozhiApp::handleControlEvent(const ControlEvent &event)
     {
         const State state = _state.load();
         XiaozhiClient *protocol = _protocol.load();
-        if (_visible.load() && state == State::Ready) {
+        if (_visible.load() && state == State::Ready && _audio_processor &&
+                _audio_processor->usesTaughtPhrase()) {
+            // Same as the button: the server detects the end of the question.
+            startManualRecording();
+            _phrase_tick = xTaskGetTickCount();
+        } else if (_visible.load() && state == State::Ready) {
             startListening(ListenMode::AutoStop, event.text);
         } else if (_visible.load() && state == State::Speaking &&
                    _channel_state.load() == ChannelState::Open &&
@@ -1901,6 +1924,13 @@ bool XiaozhiApp::ensureAudioReady()
             if (rms >= LOUD_FRAME_RMS) {
                 _turn_loud_frames.fetch_add(1);
             }
+            // Relative to the loudest frame, so room noise does not count as voice.
+            if (rms >= std::max<uint32_t>(MIN_VOICE_RMS, _turn_rms_max.load() / 8)) {
+                _turn_voice_frames.fetch_add(1);
+                _turn_silent_frames.store(0);
+            } else {
+                _turn_silent_frames.fetch_add(1);
+            }
 
             BaseType_t queued = xQueueSend(_pcm_queue, &frame, 0);
             if (queued != pdTRUE) {
@@ -2572,6 +2602,18 @@ bool XiaozhiApp::startListening(ListenMode mode, const char *wake_word)
         wake_word && wake_word[0] ? "wake" : "button"
     );
     return true;
+}
+
+void XiaozhiApp::startManualRecording()
+{
+    clearConversationUi();
+    _turn_rms_max.store(0);
+    _turn_loud_frames.store(0);
+    _turn_voice_frames.store(0);
+    _turn_silent_frames.store(0);
+    _user_text_received = false;
+    _phrase_tick = 0;
+    startListening(ListenMode::Manual);
 }
 
 void XiaozhiApp::finishListening()

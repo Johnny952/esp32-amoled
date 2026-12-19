@@ -8,7 +8,7 @@ idf_component_register(
     INCLUDE_DIRS ${PROJ_SRC}
     REQUIRES brookesia_core esp32_s3_touch_amoled_1_75 driver esp_wifi lwip bsp_extra
              system_status wifi_portal esp_system esp_hw_support heap esp_timer
-    PRIV_REQUIRES espressif__esp_lvgl_adapter
+    PRIV_REQUIRES espressif__esp_lvgl_adapter XiaozhiApp xiaozhi-fonts
 )
 
 set_source_files_properties(

@@ -3,7 +3,8 @@
 Análisis del menú de fábrica y propuesta para reemplazarlo. Fecha: 2026-12-19.
 **Estado (19-12-2026):** enfoque A elegido. La base portada está en `amoled/menu/`, probada en la placa
 (5,56 MB), y el WiFi desde el celular ya funciona (una sola red guardada por ahora). AIChats ya conversa con el
-servidor propio: botón para hablar y dirección editable desde la página del celular. Siguiente: TamaPoke.
+servidor propio: botón para hablar, ojos animados y dirección editable desde la página del celular. También se
+activa con una frase propia, que se enseña a la placa en Settings → Frase de voz. Siguiente: TamaPoke.
 
 Compilar: `IDF=v5.5.4 amoled/docker/idf.sh amoled/menu build` · Grabar: `amoled/flash_menu.sh`
 (con `FULL=1` si la flash está vacía o cambió la tabla de particiones).
