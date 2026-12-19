@@ -12,6 +12,7 @@ idf_component_register(
         MusicPlayer
         Settings
         SpecAnalyzer
+        TamaPokeLauncher
         XiaozhiApp
         chat_history
         storage_service

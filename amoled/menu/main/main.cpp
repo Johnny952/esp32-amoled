@@ -23,6 +23,7 @@
 #include "MusicPlayer.hpp"
 #include "Settings.hpp"
 #include "SpecAnalyzer.hpp"
+#include "TamaPokeLauncher.hpp"
 #include "XiaozhiApp.hpp"
 #include "bsp_board_extra.h"
 #include "chat_history.h"
@@ -685,6 +686,10 @@ extern "C" void app_main(void)
     ESP_UTILS_CHECK_FALSE_EXIT(
         install_app(apps::XiaozhiApp::requestInstance(), "AIChats"),
         "Install AIChats failed"
+    );
+    ESP_UTILS_CHECK_FALSE_EXIT(
+        install_app(apps::TamaPokeLauncher::requestInstance(), "TamaPoke"),
+        "Install TamaPoke failed"
     );
 
     refresh_boot_loading(boot_loading, "Starting status services...", 96);

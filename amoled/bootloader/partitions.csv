@@ -1,17 +1,20 @@
-# Tabla de particiones de arranque doble para ESP32-S3-Touch-AMOLED-1.75C (flash de 32 MB).
-# Las particiones de fábrica conservan nombre, tipo y offset exactos (imagen 20261031).
-# Único cambio en ellas: "factory" baja de 8 MB a 6 MB (la app oficial ocupa 5,4 MB).
-#
+# Tabla de particiones de la ESP32-S3-Touch-AMOLED-1.75C (flash de 32 MB): menú propio + TamaPoke.
+# Hay tres copias iguales: amoled/menu, amoled/bootloader y TamaPoke/boards/175c-multiboot
+# (flash_multiboot.sh lo comprueba). La que se graba es la del bootloader.
 # Name,     Type, SubType,  Offset,    Size
 nvsfactory, data, nvs,      0x9000,    0x32000
+# Compartida por el menú y TamaPoke: WiFi, ajustes, frase de voz y partida.
 nvs,        data, nvs,      0x3B000,   0xD2000
 otadata,    data, ota,      0x10D000,  0x2000
 phy_init,   data, phy,      0x10F000,  0x1000
+# Modelos ESP-SR de AIChats. Deben quedar por debajo de 16 MB (se leen con mmap).
 model,      data, spiffs,   0x110000,  0xF0000
-factory,    app,  factory,  0x200000,  6M
-# TamaPoke: subtipo "test" para que ninguna OTA (XiaoZhi) la elija como destino.
+factory,    app,  factory,  0x200000,  0x5FF000
+# Nota "la próxima vez, abre X" (bootsel.h).
+bootsel,    data, 0x40,     0x7FF000,  0x1000
+# TamaPoke: subtipo "test", ninguna OTA lo elige como destino.
 tamapoke,   app,  test,     0x800000,  2M
 storage,    data, spiffs,   0xA00000,  6M
-# --- mitad superior (>16 MB): datos ---
+# --- mitad superior (>16 MB): solo datos ---
 tpdata,     data, littlefs, 0x1000000, 4M
-# 0x1400000-0x2000000 (12 MB) libres para futuras apps/datos.
+# 0x1400000-0x2000000 (12 MB) libres.
