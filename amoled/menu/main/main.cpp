@@ -23,6 +23,7 @@
 #include "Game2048.hpp"
 #include "Maze.hpp"
 #include "MusicPlayer.hpp"
+#include "Pomodoro.hpp"
 #include "Settings.hpp"
 #include "SpecAnalyzer.hpp"
 #include "TamaPokeLauncher.hpp"
@@ -700,6 +701,10 @@ extern "C" void app_main(void)
     ESP_UTILS_CHECK_FALSE_EXIT(
         install_app(apps::Maze::requestInstance(), "Laberinto"),
         "Install Laberinto failed"
+    );
+    ESP_UTILS_CHECK_FALSE_EXIT(
+        install_app(apps::Pomodoro::requestInstance(), "Pomodoro"),
+        "Install Pomodoro failed"
     );
 
     refresh_boot_loading(boot_loading, "Starting status services...", 96);

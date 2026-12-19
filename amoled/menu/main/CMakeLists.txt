@@ -12,6 +12,7 @@ idf_component_register(
         Gravitysphere
         Maze
         MusicPlayer
+        Pomodoro
         Settings
         SpecAnalyzer
         TamaPokeLauncher
