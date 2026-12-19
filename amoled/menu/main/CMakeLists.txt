@@ -8,6 +8,7 @@ idf_component_register(
         ButtonTest
         draw
         espressif__esp_lvgl_adapter
+        Game2048
         Gravitysphere
         MusicPlayer
         Settings

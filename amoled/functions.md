@@ -5,7 +5,8 @@ Análisis del menú de fábrica y propuesta para reemplazarlo. Fecha: 2026-12-19
 (5,56 MB), y el WiFi desde el celular ya funciona (una sola red guardada por ahora). AIChats ya conversa con el
 servidor propio: botón para hablar, ojos animados y dirección editable desde la página del celular. También se
 activa con una frase propia, que se enseña a la placa en Settings → Frase de voz.
-TamaPoke ya es un icono del menú (un toque de PWR vuelve). Siguiente: fase 5 (sección 8).
+TamaPoke ya es un icono del menú (un toque de PWR vuelve). El 2048 (3x3 a 6x6, deslizando) está hecho.
+Siguiente: laberinto.
 
 Compilar: `IDF=v5.5.4 amoled/docker/idf.sh amoled/menu build` · Grabar: `amoled/flash_menu.sh`
 (más detalles, y cómo grabar TamaPoke y el arranque, en `README.md`).
