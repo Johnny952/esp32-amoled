@@ -16,7 +16,7 @@ idf_component_register(
     SRCS ${SRCS}
     INCLUDE_DIRS ${INCLUDE_DIRS}
     REQUIRES driver esp_driver_gpio esp_driver_i2c esp_driver_i2s esp_driver_ledc
-    PRIV_REQUIRES esp_timer fatfs esp_psram esp_mm
+    PRIV_REQUIRES nvs_flash esp_timer fatfs esp_psram esp_mm
 )
 
 target_compile_options(

@@ -11,6 +11,7 @@ set(PROJ_SRCS_CPP
     "XiaozhiAudioProcessor.cpp"
     "XiaozhiClient.cpp"
     "XiaozhiDeveloperTools.cpp"
+    "XiaozhiFace.cpp"
     "XiaozhiLocalization.cpp"
     "XiaozhiUi.cpp"
 )

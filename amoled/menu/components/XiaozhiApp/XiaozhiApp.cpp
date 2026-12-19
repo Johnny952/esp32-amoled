@@ -9,6 +9,8 @@
 #include "XiaozhiActivationClient.hpp"
 #include "ai_server.h"
 #include <math.h>
+#include <stdlib.h>
+#include <algorithm>
 #include "XiaozhiActivationPrompt.hpp"
 #include "XiaozhiAudioProcessor.hpp"
 #include "XiaozhiLocalization.hpp"
@@ -57,6 +59,23 @@ constexpr uint32_t UPLINK_FIRST_PACKET_TIMEOUT_MS = 3000;
 constexpr uint32_t TRANSCRIPTION_TIMEOUT_MS = 12000;
 constexpr int32_t VOICE_GAIN = 3;          // el servidor descarta la voz que llega baja
 constexpr uint32_t LOUD_FRAME_RMS = 800;   // umbral de voz del servidor
+constexpr int32_t PLAYBACK_GAIN = 2;       // +6 dB a la voz del servidor
+
+/** Amplifica con una rodilla suave: cerca del máximo comprime en vez de recortar. */
+inline int32_t amplifyVoice(int32_t sample)
+{
+    constexpr int32_t KNEE = 22000;
+    constexpr int32_t ROOM = INT16_MAX - KNEE;
+    const int32_t value = sample * PLAYBACK_GAIN;
+    const int32_t magnitude = value < 0 ? -value : value;
+    if (magnitude <= KNEE) {
+        return value;
+    }
+    const int32_t over = magnitude - KNEE;
+    const int32_t limited = KNEE + static_cast<int32_t>(static_cast<int64_t>(over) * ROOM / (over + ROOM));
+    return value < 0 ? -limited : limited;
+}
+
 constexpr uint32_t CONTROL_EVENT_POST_TIMEOUT_MS = 100;
 constexpr uint32_t LIFECYCLE_WAIT_MS = 10000;
 constexpr uint32_t PLAYBACK_IDLE_WAIT_MS = 1000;
@@ -650,7 +669,30 @@ void XiaozhiApp::refreshUi()
     _ui->setNetworkReady(_network_ready.load());
     _ui->setStatus(stateText(state));
     _ui->setChatMessage(role, text);
-    _ui->setEmotion(emotion[0] ? emotion : "neutral");
+
+    XiaozhiFace::Mode mode = XiaozhiFace::Mode::Offline;
+    float level = 0;
+    switch (state) {
+    case State::Ready:
+        mode = XiaozhiFace::Mode::Idle;
+        break;
+    case State::Listening:
+        mode = XiaozhiFace::Mode::Listening;
+        level = static_cast<float>(_pcm_peak.load()) / 14000.0f;
+        break;
+    case State::Processing:
+        mode = XiaozhiFace::Mode::Thinking;
+        break;
+    case State::Speaking:
+        mode = XiaozhiFace::Mode::Speaking;
+        level = static_cast<float>(_playback_peak.load()) / INT16_MAX;
+        break;
+    default:
+        break;
+    }
+    _ui->face().setEmotion(emotion[0] ? emotion : "neutral");
+    _ui->face().setMode(mode);
+    _ui->face().setLevel(level);
     _ui->setActivation(
         code,
         message[0] ? message : xiaozhiUiText(
@@ -1225,7 +1267,11 @@ void XiaozhiApp::handleControlEvent(const ControlEvent &event)
                 (state == State::Listening ||
                  state == State::Processing ||
                  state == State::Speaking)) {
-            if (!setAudioModes(_visible.load(), false) && _visible.load()) {
+            // Wake-word detection starves the eyes' animation. With the button
+            // the user interrupts by touch, so it is only kept for wake-word chats.
+            const bool wake_interrupt =
+                _visible.load() && _listen_mode == ListenMode::AutoStop;
+            if (!setAudioModes(wake_interrupt, false) && wake_interrupt) {
                 closeChannel(false);
                 shutdownAudio();
                 destroyChat();
@@ -1247,7 +1293,11 @@ void XiaozhiApp::handleControlEvent(const ControlEvent &event)
                 (_tts_active || _state.load() == State::Speaking)) {
             TickType_t now = xTaskGetTickCount();
             _tts_active = false;
-            ESP_UTILS_LOGI("Server TTS stopped; draining playback");
+            ESP_UTILS_LOGI(
+                "Server TTS stopped; draining playback (voice peak=%lu, volume=%d)",
+                static_cast<unsigned long>(_playback_turn_peak), bsp_extra_codec_volume_get()
+            );
+            _playback_turn_peak = 0;
             _tts_stop_tick.store(now);
             _last_audio_packet_tick.store(now);
             _last_audio_write_tick.store(now);
@@ -3215,10 +3265,18 @@ void XiaozhiApp::playAudio()
             }
         } else if (decoded && _accept_playback.load() &&
                 packet.turn_generation == _turn_generation.load()) {
+            uint32_t original_peak = 0;
+            uint32_t peak = 0;
             for (size_t i = 0; i < playback_samples; ++i) {
-                stereo[i * 2] = playback_pcm[i];
-                stereo[i * 2 + 1] = playback_pcm[i];
+                const int32_t original = abs(static_cast<int32_t>(playback_pcm[i]));
+                const int32_t louder = amplifyVoice(playback_pcm[i]);
+                original_peak = std::max<uint32_t>(original_peak, original);
+                peak = std::max<uint32_t>(peak, abs(louder));
+                stereo[i * 2] = static_cast<int16_t>(louder);
+                stereo[i * 2 + 1] = static_cast<int16_t>(louder);
             }
+            _playback_turn_peak = std::max(_playback_turn_peak, original_peak);
+            _playback_peak.store(peak);
             size_t written = 0;
             size_t write_size =
                 playback_samples * 2 * sizeof(int16_t);

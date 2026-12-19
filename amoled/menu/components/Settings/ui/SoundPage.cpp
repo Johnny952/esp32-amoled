@@ -77,7 +77,7 @@ namespace esp_brookesia::apps
         lv_obj_set_width(volume_slider, lv_pct(100));
         lv_obj_set_height(volume_slider, 14);
         lv_obj_align(volume_slider, LV_ALIGN_BOTTOM_MID, 0, -5);
-        lv_slider_set_range(volume_slider, 0, 95);
+        lv_slider_set_range(volume_slider, 0, 100);
         lv_slider_set_value(volume_slider, value, LV_ANIM_OFF);
 
         lv_obj_set_style_bg_color(volume_slider, lv_color_hex(0x505050), LV_PART_MAIN);
@@ -86,6 +86,9 @@ namespace esp_brookesia::apps
         lv_obj_set_style_pad_all(volume_slider, 7, LV_PART_KNOB);
         lv_obj_set_style_radius(volume_slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
         lv_obj_add_event_cb(volume_slider, event_handler_cb, LV_EVENT_VALUE_CHANGED, this);
+        lv_obj_add_event_cb(volume_slider, [](lv_event_t *) {
+            (void)bsp_extra_codec_volume_save();
+        }, LV_EVENT_RELEASED, nullptr);
         return true;
     }
 

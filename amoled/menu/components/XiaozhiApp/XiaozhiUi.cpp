@@ -16,7 +16,6 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "font_awesome.h"
-#include "font_emoji.h"
 
 LV_FONT_DECLARE(font_puhui_basic_30_4);
 LV_FONT_DECLARE(font_awesome_30_4);
@@ -35,35 +34,6 @@ constexpr int SUBTITLE_MULTILINE_HEIGHT = 132;
 constexpr int ROUND_DISPLAY_MAX_SIZE = 480;
 constexpr int ACTION_BUTTON_SIZE = 92;
 constexpr int ACTION_BUTTON_BOTTOM = 24;
-
-struct EmotionGlyph {
-    const char *name;
-    const char *utf8;
-};
-
-constexpr EmotionGlyph EMOTION_GLYPHS[] = {
-    {"neutral", "\xF0\x9F\x98\xB6"},
-    {"happy", "\xF0\x9F\x99\x82"},
-    {"laughing", "\xF0\x9F\x98\x86"},
-    {"funny", "\xF0\x9F\x98\x82"},
-    {"sad", "\xF0\x9F\x98\x94"},
-    {"angry", "\xF0\x9F\x98\xA0"},
-    {"crying", "\xF0\x9F\x98\xAD"},
-    {"loving", "\xF0\x9F\x98\x8D"},
-    {"embarrassed", "\xF0\x9F\x98\xB3"},
-    {"surprised", "\xF0\x9F\x98\xAF"},
-    {"shocked", "\xF0\x9F\x98\xB1"},
-    {"thinking", "\xF0\x9F\xA4\x94"},
-    {"winking", "\xF0\x9F\x98\x89"},
-    {"cool", "\xF0\x9F\x98\x8E"},
-    {"relaxed", "\xF0\x9F\x98\x8C"},
-    {"delicious", "\xF0\x9F\xA4\xA4"},
-    {"kissy", "\xF0\x9F\x98\x98"},
-    {"confident", "\xF0\x9F\x98\x8F"},
-    {"sleepy", "\xF0\x9F\x98\xB4"},
-    {"silly", "\xF0\x9F\x98\x9C"},
-    {"confused", "\xF0\x9F\x99\x84"},
-};
 
 void prepareTransparentObject(lv_obj_t *object)
 {
@@ -104,7 +74,6 @@ void setHidden(lv_obj_t *object, bool hidden)
 XiaozhiUi::~XiaozhiUi()
 {
     destroy();
-    _emoji_font = nullptr;
     releaseTextFont();
     _text_font = &font_puhui_basic_30_4;
 }
@@ -116,14 +85,6 @@ bool XiaozhiUi::preload()
         _text_font = _cbin_font;
     } else {
         (void)loadTextFont();
-    }
-    if (!_emoji_font) {
-        if (esp_lv_adapter_lock(-1) == ESP_OK) {
-            _emoji_font = font_emoji_64_init();
-            esp_lv_adapter_unlock();
-        } else {
-            ESP_LOGW(TAG, "Unable to lock LVGL while loading the emoji font");
-        }
     }
     return true;
 }
@@ -156,7 +117,7 @@ bool XiaozhiUi::create(
     // status text stay inside that visible chord.
     const int top_bar_height = compact_round ? 80 : TOP_BAR_HEIGHT;
     const int subtitle_height = compact_round ?
-        (multiline_subtitle ? 108 : 60) :
+        (multiline_subtitle ? 116 : 60) :
         (multiline_subtitle ? SUBTITLE_MULTILINE_HEIGHT :
                               SUBTITLE_SINGLE_HEIGHT);
 
@@ -164,43 +125,39 @@ bool XiaozhiUi::create(
     prepareTransparentObject(_root);
     lv_obj_set_size(_root, lv_pct(100), lv_pct(100));
     lv_obj_align(_root, LV_ALIGN_CENTER, 0, 0);
-    lv_obj_set_style_bg_color(_root, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(_root, lv_color_hex(0x000000), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(_root, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_text_color(_root, lv_color_hex(0x000000), LV_PART_MAIN);
+    lv_obj_set_style_text_color(_root, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
     lv_obj_set_style_text_font(_root, _text_font, LV_PART_MAIN);
 
     _top_bar = lv_obj_create(_root);
     prepareTransparentObject(_top_bar);
     lv_obj_set_size(_top_bar, lv_pct(100), top_bar_height);
     lv_obj_align(_top_bar, LV_ALIGN_TOP_MID, 0, 0);
-    lv_obj_set_style_bg_color(_top_bar, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(_top_bar, LV_OPA_50, LV_PART_MAIN);
 
     _network_label = lv_label_create(_top_bar);
     lv_obj_set_style_text_font(_network_label, &font_awesome_30_4, LV_PART_MAIN);
-    lv_obj_set_style_text_color(_network_label, lv_color_hex(0x6B6B6B), LV_PART_MAIN);
+    lv_obj_set_style_text_color(_network_label, lv_color_hex(0xA7A7AD), LV_PART_MAIN);
     lv_obj_align(
         _network_label,
-        LV_ALIGN_LEFT_MID,
-        compact_round ? 132 : 16,
-        0
+        compact_round ? LV_ALIGN_TOP_MID : LV_ALIGN_LEFT_MID,
+        compact_round ? 0 : 16,
+        compact_round ? 8 : 0
     );
 
     _status_label = lv_label_create(_top_bar);
-    lv_obj_set_width(_status_label, lv_pct(compact_round ? 42 : 74));
+    lv_obj_set_width(_status_label, lv_pct(compact_round ? 56 : 74));
     lv_label_set_long_mode(_status_label, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
     lv_obj_set_style_text_align(_status_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_font(_status_label, _text_font, LV_PART_MAIN);
-    lv_obj_align(_status_label, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_align(_status_label, compact_round ? LV_ALIGN_BOTTOM_MID : LV_ALIGN_CENTER, 0, 0);
 
-    _emoji_box = lv_obj_create(_root);
-    prepareTransparentObject(_emoji_box);
-    lv_obj_set_size(_emoji_box, compact_round ? 88 : 96, compact_round ? 88 : 96);
-    lv_obj_align(_emoji_box, LV_ALIGN_CENTER, 0, compact_round ? -84 : -18);
-
-    _emoji_label = lv_label_create(_emoji_box);
-    lv_obj_set_style_text_color(_emoji_label, lv_color_hex(0x000000), LV_PART_MAIN);
-    lv_obj_center(_emoji_label);
+    // Detrás de todo lo demás: entre la barra de estado y el botón.
+    (void)_face.create(
+        _root, parent_width, parent_height - top_bar_height - ACTION_BUTTON_SIZE - ACTION_BUTTON_BOTTOM
+    );
+    lv_obj_align(_face.object(), LV_ALIGN_TOP_MID, 0, top_bar_height);
+    lv_obj_update_layout(_face.object());
 
     _activation_box = lv_obj_create(_root);
     prepareTransparentObject(_activation_box);
@@ -233,7 +190,7 @@ bool XiaozhiUi::create(
     lv_obj_set_style_text_font(_activation_message_label, _text_font, LV_PART_MAIN);
     lv_obj_set_style_text_color(
         _activation_message_label,
-        lv_color_hex(0x5A5A5A),
+        lv_color_hex(0xC8C8CC),
         LV_PART_MAIN
     );
 
@@ -250,8 +207,6 @@ bool XiaozhiUi::create(
         0,
         -(ACTION_BUTTON_SIZE + ACTION_BUTTON_BOTTOM + 14)
     );
-    lv_obj_set_style_bg_color(_subtitle_bar, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(_subtitle_bar, LV_OPA_70, LV_PART_MAIN);
     lv_obj_set_style_pad_hor(_subtitle_bar, compact_round ? 12 : 16, LV_PART_MAIN);
     lv_obj_set_style_radius(_subtitle_bar, compact_round ? 20 : 0, LV_PART_MAIN);
     lv_obj_add_flag(_subtitle_bar, LV_OBJ_FLAG_HIDDEN);
@@ -259,11 +214,11 @@ bool XiaozhiUi::create(
     _subtitle_label = lv_label_create(_subtitle_bar);
     lv_obj_set_width(_subtitle_label, lv_pct(100));
     if (multiline_subtitle) {
-        lv_obj_set_height(_subtitle_label, subtitle_height - 20);
+        lv_obj_set_height(_subtitle_label, subtitle_height);
     }
     lv_label_set_long_mode(
         _subtitle_label,
-        multiline_subtitle ? LV_LABEL_LONG_MODE_WRAP : LV_LABEL_LONG_MODE_SCROLL_CIRCULAR
+        multiline_subtitle ? LV_LABEL_LONG_MODE_DOTS : LV_LABEL_LONG_MODE_SCROLL_CIRCULAR
     );
     lv_obj_set_style_text_align(_subtitle_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_font(_subtitle_label, _text_font, LV_PART_MAIN);
@@ -291,7 +246,6 @@ bool XiaozhiUi::create(
 
     setNetworkReady(false);
     setStatus("");
-    setEmotion("neutral");
     clearChatMessages();
     return true;
 }
@@ -303,6 +257,7 @@ void XiaozhiUi::destroy()
 
 void XiaozhiUi::destroyView()
 {
+    _face.destroy();
     if (_root) {
         lv_obj_delete(_root);
     }
@@ -311,8 +266,6 @@ void XiaozhiUi::destroyView()
     _top_bar = nullptr;
     _network_label = nullptr;
     _status_label = nullptr;
-    _emoji_box = nullptr;
-    _emoji_label = nullptr;
     _activation_box = nullptr;
     _activation_code_label = nullptr;
     _activation_message_label = nullptr;
@@ -325,7 +278,6 @@ void XiaozhiUi::destroyView()
     _network_ready = false;
     _activation_state_valid = false;
     _activation_visible = false;
-    _emotion_name[0] = '\0';
 }
 
 void XiaozhiUi::setNetworkReady(bool ready)
@@ -342,7 +294,7 @@ void XiaozhiUi::setNetworkReady(bool ready)
     );
     lv_obj_set_style_text_color(
         _network_label,
-        lv_color_hex(ready ? 0x202020 : 0x8A8A8A),
+        lv_color_hex(ready ? 0xFFFFFF : 0x77777D),
         LV_PART_MAIN
     );
     _network_ready = ready;
@@ -363,7 +315,13 @@ void XiaozhiUi::setChatMessage(const char *role, const char *text)
 
     const char *value = text ? text : "";
     setLabelTextIfChanged(_subtitle_label, value);
-    setHidden(_subtitle_bar, value[0] == '\0');
+    const bool empty = value[0] == '\0';
+    setHidden(_subtitle_bar, empty);
+    // Sin texto los ojos bajan al centro de la pantalla.
+    if (_face.object()) {
+        const int32_t height = lv_obj_get_height(_face.object());
+        _face.setCenterY(empty ? height / 2 + 4 : height / 2 - 60);
+    }
 }
 
 void XiaozhiUi::clearChatMessages()
@@ -371,41 +329,16 @@ void XiaozhiUi::clearChatMessages()
     setChatMessage("system", "");
 }
 
-void XiaozhiUi::setEmotion(const char *emotion)
-{
-    if (!_emoji_label) {
-        return;
-    }
-
-    const char *name = emotion && emotion[0] ? emotion : "neutral";
-    if (strcmp(_emotion_name, name) == 0) {
-        return;
-    }
-
-    const char *emoji = emojiForEmotion(name);
-    if (_emoji_font && emoji) {
-        lv_obj_set_style_text_font(_emoji_label, _emoji_font, LV_PART_MAIN);
-        lv_label_set_text(_emoji_label, emoji);
-        snprintf(_emotion_name, sizeof(_emotion_name), "%s", name);
-        return;
-    }
-
-    const char *icon = font_awesome_get_utf8(name);
-    lv_obj_set_style_text_font(_emoji_label, &font_awesome_30_4, LV_PART_MAIN);
-    lv_label_set_text(_emoji_label, icon ? icon : FONT_AWESOME_MICROCHIP_AI);
-    snprintf(_emotion_name, sizeof(_emotion_name), "%s", name);
-}
-
 void XiaozhiUi::setActivation(const char *code, const char *message, bool visible)
 {
-    if (!_activation_box || !_emoji_box) {
+    if (!_activation_box || !_face.object()) {
         return;
     }
 
     setLabelTextIfChanged(_activation_code_label, code);
     setLabelTextIfChanged(_activation_message_label, message);
     if (!_activation_state_valid || _activation_visible != visible) {
-        setHidden(_emoji_box, visible);
+        setHidden(_face.object(), visible);
         setHidden(_activation_box, !visible);
         _activation_visible = visible;
         _activation_state_valid = true;
@@ -427,7 +360,7 @@ void XiaozhiUi::setAction(Action action)
         icon = FONT_AWESOME_XMARK;
         color = 0x4A4A4A;
     } else if (action == Action::Disabled) {
-        color = 0xB8B8B8;
+        color = 0x2A2A2D;
     }
     lv_label_set_text(_action_icon, icon);
     lv_obj_set_style_bg_color(_action_button, lv_color_hex(color), LV_PART_MAIN);
@@ -514,19 +447,6 @@ void XiaozhiUi::releaseTextFont()
         heap_caps_free(_font_data);
         _font_data = nullptr;
     }
-}
-
-const char *XiaozhiUi::emojiForEmotion(const char *emotion)
-{
-    if (!emotion) {
-        return nullptr;
-    }
-    for (const auto &entry : EMOTION_GLYPHS) {
-        if (strcmp(entry.name, emotion) == 0) {
-            return entry.utf8;
-        }
-    }
-    return nullptr;
 }
 
 } // namespace esp_brookesia::apps

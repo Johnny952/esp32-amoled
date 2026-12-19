@@ -29,7 +29,7 @@ extern "C" {
 #define CODEC_VOICE_ECHO_INPUT_MASK         (0x4)
 #define CODEC_DEFAULT_CHANNEL               (2)
 #define CODEC_VOICE_INPUT_CHANNELS          (4)
-#define CODEC_DEFAULT_VOLUME                (80)
+#define CODEC_DEFAULT_VOLUME                (90)
 
 /* ES7210 serializes MIC1, MIC3(reference), MIC2, MIC4 in that order. TDM slot
  * masks and physical microphone masks are deliberately separate namespaces. */
@@ -135,6 +135,9 @@ esp_err_t bsp_extra_codec_volume_set(int volume, int *volume_set);
  *   - volume: volume get
  */
 int bsp_extra_codec_volume_get(void);
+
+/** Store the current volume in NVS; it is restored by bsp_extra_codec_init(). */
+esp_err_t bsp_extra_codec_volume_save(void);
 
 /**
  * @brief Stop I2S function.

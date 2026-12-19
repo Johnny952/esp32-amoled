@@ -21,6 +21,7 @@
 #include "driver/gpio.h"
 #include "driver/ledc.h"
 #include "freertos/FreeRTOS.h"
+#include "nvs.h"
 
 #include "bsp/esp-bsp.h"
 #include "bsp_board_extra.h"
@@ -344,6 +345,34 @@ int bsp_extra_codec_volume_get(void)
     return _volume_intensity;
 }
 
+#define VOLUME_NVS_NAMESPACE "audio"
+#define VOLUME_NVS_KEY       "volume"
+
+esp_err_t bsp_extra_codec_volume_save(void)
+{
+    nvs_handle_t handle = 0;
+    ESP_RETURN_ON_ERROR(nvs_open(VOLUME_NVS_NAMESPACE, NVS_READWRITE, &handle), TAG, "Open volume storage failed");
+    esp_err_t ret = nvs_set_u8(handle, VOLUME_NVS_KEY, (uint8_t)_volume_intensity);
+    if (ret == ESP_OK) {
+        ret = nvs_commit(handle);
+    }
+    nvs_close(handle);
+    return ret;
+}
+
+static void restore_volume(void)
+{
+    nvs_handle_t handle = 0;
+    uint8_t volume = 0;
+    if (nvs_open(VOLUME_NVS_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
+        return;
+    }
+    if (nvs_get_u8(handle, VOLUME_NVS_KEY, &volume) == ESP_OK && volume <= 100) {
+        _volume_intensity = volume;
+    }
+    nvs_close(handle);
+}
+
 esp_err_t bsp_extra_codec_mute_set(bool enable)
 {
     ESP_RETURN_ON_FALSE(play_dev_handle, ESP_ERR_INVALID_STATE, TAG, "Player is not initialized");
@@ -381,6 +410,7 @@ esp_err_t bsp_extra_codec_init(void)
     if (_is_audio_init) {
         return ESP_OK;
     }
+    restore_volume();
 
     esp_err_t ret = bsp_audio_init_voice_24k();
     if (ret != ESP_OK) {
