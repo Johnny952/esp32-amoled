@@ -2,7 +2,7 @@ menu "Xiaozhi Application"
 
     choice XIAOZHI_APP_UI_LANGUAGE
         prompt "Local UI language"
-        default XIAOZHI_APP_UI_LANGUAGE_ENGLISH
+        default XIAOZHI_APP_UI_LANGUAGE_SPANISH
         help
             Select the compile-time language used for local Xiaozhi status
             text and fallback activation instructions. Conversation text and
@@ -13,6 +13,9 @@ menu "Xiaozhi Application"
 
         config XIAOZHI_APP_UI_LANGUAGE_SIMPLIFIED_CHINESE
             bool "Simplified Chinese"
+
+        config XIAOZHI_APP_UI_LANGUAGE_SPANISH
+            bool "Spanish"
     endchoice
 
     choice XIAOZHI_APP_TRANSPORT

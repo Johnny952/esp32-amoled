@@ -461,7 +461,7 @@ bool XiaozhiAudioProcessor::createAfe()
     }
     config->wakenet_init = true;
     config->wakenet_model_name = wakenet_model;
-    config->agc_init = false;
+    config->agc_init = false;   // this AFE pipeline ignores it; XiaozhiApp applies the gain
     config->memory_alloc_mode = AFE_MEMORY_ALLOC_MORE_PSRAM;
 
     afe_iface_ = esp_afe_handle_from_config(config);

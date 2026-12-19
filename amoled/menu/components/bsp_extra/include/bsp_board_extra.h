@@ -24,6 +24,9 @@ extern "C" {
 #define CODEC_VOICE_SAMPLE_RATE             (24000)
 #define CODEC_DEFAULT_BIT_WIDTH             (16)
 #define CODEC_DEFAULT_ADC_VOLUME            (24.0)
+/* Voice capture: the microphones are quiet on this board; MIC3 is the speaker echo reference. */
+#define CODEC_VOICE_MIC_GAIN_DB             (30.0)
+#define CODEC_VOICE_ECHO_INPUT_MASK         (0x4)
 #define CODEC_DEFAULT_CHANNEL               (2)
 #define CODEC_VOICE_INPUT_CHANNELS          (4)
 #define CODEC_DEFAULT_VOLUME                (80)

@@ -291,6 +291,12 @@ esp_err_t bsp_extra_codec_set_voice_fs(uint32_t rate, uint32_t bits_cfg,
                   CODEC_DEFAULT_ADC_VOLUME
               );
     }
+    const uint16_t microphones = record_mic_gain_mask & ~CODEC_VOICE_ECHO_INPUT_MASK;
+    if (ret == ESP_OK && microphones != 0) {
+        ret = esp_codec_dev_set_in_channel_gain(
+                  record_dev_handle, microphones, CODEC_VOICE_MIC_GAIN_DB
+              );
+    }
     if (ret != ESP_OK) {
         (void)bsp_extra_codec_dev_stop();
         return ret;

@@ -27,6 +27,19 @@ constexpr const char *UI_TEXTS[] = {
     "服务异常",
     "请在小智控制面板添加设备并输入激活码。",
 };
+#elif defined(CONFIG_XIAOZHI_APP_UI_LANGUAGE_SPANISH)
+constexpr const char *UI_TEXTS[] = {
+    "Sin conexión WiFi",
+    "Preparando",
+    "Esperando activación",
+    "Conectando",
+    "Toca y habla",
+    "Escuchando",
+    "Pensando",
+    "Hablando",
+    "Servidor no disponible",
+    "Agrega este dispositivo en el panel de tu servidor con el código de activación.",
+};
 #else
 constexpr const char *UI_TEXTS[] = {
     "Network connection required",

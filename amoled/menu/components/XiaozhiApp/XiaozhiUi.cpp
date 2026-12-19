@@ -33,6 +33,8 @@ constexpr int TOP_BAR_HEIGHT = 54;
 constexpr int SUBTITLE_SINGLE_HEIGHT = 62;
 constexpr int SUBTITLE_MULTILINE_HEIGHT = 132;
 constexpr int ROUND_DISPLAY_MAX_SIZE = 480;
+constexpr int ACTION_BUTTON_SIZE = 92;
+constexpr int ACTION_BUTTON_BOTTOM = 24;
 
 struct EmotionGlyph {
     const char *name;
@@ -138,8 +140,6 @@ bool XiaozhiUi::create(
     }
 
     destroyView();
-    (void)action_callback;
-    (void)action_context;
     _text_font = _cbin_font ? _cbin_font : &font_puhui_basic_30_4;
 
     lv_obj_update_layout(parent);
@@ -196,7 +196,7 @@ bool XiaozhiUi::create(
     _emoji_box = lv_obj_create(_root);
     prepareTransparentObject(_emoji_box);
     lv_obj_set_size(_emoji_box, compact_round ? 88 : 96, compact_round ? 88 : 96);
-    lv_obj_align(_emoji_box, LV_ALIGN_CENTER, 0, compact_round ? -4 : -18);
+    lv_obj_align(_emoji_box, LV_ALIGN_CENTER, 0, compact_round ? -84 : -18);
 
     _emoji_label = lv_label_create(_emoji_box);
     lv_obj_set_style_text_color(_emoji_label, lv_color_hex(0x000000), LV_PART_MAIN);
@@ -241,14 +241,14 @@ bool XiaozhiUi::create(
     prepareTransparentObject(_subtitle_bar);
     lv_obj_set_size(
         _subtitle_bar,
-        lv_pct(compact_round ? 64 : 100),
+        lv_pct(compact_round ? 84 : 100),
         subtitle_height
     );
     lv_obj_align(
         _subtitle_bar,
         LV_ALIGN_BOTTOM_MID,
         0,
-        compact_round ? -60 : 0
+        -(ACTION_BUTTON_SIZE + ACTION_BUTTON_BOTTOM + 14)
     );
     lv_obj_set_style_bg_color(_subtitle_bar, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(_subtitle_bar, LV_OPA_70, LV_PART_MAIN);
@@ -268,6 +268,26 @@ bool XiaozhiUi::create(
     lv_obj_set_style_text_align(_subtitle_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_font(_subtitle_label, _text_font, LV_PART_MAIN);
     lv_obj_align(_subtitle_label, LV_ALIGN_CENTER, 0, 0);
+
+    _action_button = lv_button_create(_root);
+    lv_obj_set_size(_action_button, ACTION_BUTTON_SIZE, ACTION_BUTTON_SIZE);
+    lv_obj_align(_action_button, LV_ALIGN_BOTTOM_MID, 0, -ACTION_BUTTON_BOTTOM);
+    lv_obj_set_style_radius(_action_button, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_shadow_width(_action_button, 0, LV_PART_MAIN);
+    lv_obj_set_ext_click_area(_action_button, 16);
+    _action_icon = lv_label_create(_action_button);
+    lv_obj_set_style_text_font(_action_icon, &font_awesome_30_4, LV_PART_MAIN);
+    lv_obj_set_style_text_color(_action_icon, lv_color_white(), LV_PART_MAIN);
+    lv_obj_center(_action_icon);
+    if (action_callback) {
+        // ActionCallback solo recibe el contexto: se guarda como dato del botón.
+        lv_obj_set_user_data(_action_button, action_context);
+        lv_obj_add_event_cb(_action_button, [](lv_event_t *event) {
+            auto callback = reinterpret_cast<ActionCallback>(lv_event_get_user_data(event));
+            callback(lv_obj_get_user_data(lv_event_get_current_target_obj(event)));
+        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(action_callback));
+    }
+    setAction(Action::Disabled);
 
     setNetworkReady(false);
     setStatus("");
@@ -298,6 +318,9 @@ void XiaozhiUi::destroyView()
     _activation_message_label = nullptr;
     _subtitle_bar = nullptr;
     _subtitle_label = nullptr;
+    _action_button = nullptr;
+    _action_icon = nullptr;
+    _action = -1;
     _network_state_valid = false;
     _network_ready = false;
     _activation_state_valid = false;
@@ -387,6 +410,29 @@ void XiaozhiUi::setActivation(const char *code, const char *message, bool visibl
         _activation_visible = visible;
         _activation_state_valid = true;
     }
+}
+
+void XiaozhiUi::setAction(Action action)
+{
+    if (!_action_button || _action == static_cast<int>(action)) {
+        return;
+    }
+    _action = static_cast<int>(action);
+    const char *icon = FONT_AWESOME_MICROPHONE;
+    uint32_t color = 0x00A3DA;
+    if (action == Action::Finish) {
+        icon = FONT_AWESOME_STOP;
+        color = 0xD93025;
+    } else if (action == Action::Cancel) {
+        icon = FONT_AWESOME_XMARK;
+        color = 0x4A4A4A;
+    } else if (action == Action::Disabled) {
+        color = 0xB8B8B8;
+    }
+    lv_label_set_text(_action_icon, icon);
+    lv_obj_set_style_bg_color(_action_button, lv_color_hex(color), LV_PART_MAIN);
+    lv_obj_set_flag(_action_button, LV_OBJ_FLAG_CLICKABLE, action != Action::Disabled);
+    setHidden(_action_button, action == Action::Hidden);
 }
 
 bool XiaozhiUi::loadTextFont()

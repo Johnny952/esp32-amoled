@@ -24,6 +24,7 @@ idf_component_register(
     INCLUDE_DIRS ${PROJ_SRC}
     REQUIRES brookesia_core bsp_extra chat_history esp_audio_codec esp_audio_effects esp-sr xiaozhi-fonts esp_event esp_netif esp_xiaozhi nvs_flash
     PRIV_REQUIRES
+        ai_server
         app_update
         esp32_s3_touch_amoled_1_75
         espressif__esp_lvgl_adapter

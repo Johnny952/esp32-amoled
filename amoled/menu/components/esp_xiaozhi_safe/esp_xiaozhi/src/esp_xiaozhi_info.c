@@ -22,6 +22,7 @@
 #include <freertos/queue.h>
 
 #include "esp_xiaozhi_keystore.h"
+#include "ai_server.h"
 #include "esp_xiaozhi_board.h"
 #include "esp_xiaozhi_info.h"
 
@@ -156,6 +157,11 @@ static esp_err_t esp_xiaozhi_chat_store_json_config(const char *name_space, cons
             } else {
                 ESP_LOGW(TAG, "Skip unsupported config item '%s' in namespace '%s'", item->string, name_space);
             }
+        }
+        /* Never send one server's token to another: clear it when this one sends none. */
+        if (ret == ESP_OK && strcmp(name_space, "websocket") == 0 &&
+                !cJSON_IsString(cJSON_GetObjectItem(config, "token"))) {
+            ret = esp_xiaozhi_chat_keystore_set_string(&xiaozhi_chat_keystore, "token", "");
         }
     } while (0);
 
@@ -482,8 +488,10 @@ esp_err_t esp_xiaozhi_chat_get_info(esp_xiaozhi_chat_info_t *info)
             break;
         }
 
+        char server_url[AI_SERVER_URL_SIZE];
+        ai_server_get_url(server_url, sizeof(server_url));
         esp_http_client_config_t http_client_cfg = {
-            .url = CONFIG_XIAOZHI_OTA_URL,
+            .url = server_url,
             .event_handler = esp_xiaozhi_chat_http_event,
             .user_data = &http_ctx,
             .crt_bundle_attach = esp_crt_bundle_attach,

@@ -5,6 +5,7 @@
  */
 
 #include "XiaozhiActivationClient.hpp"
+#include "ai_server.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -445,9 +446,11 @@ esp_err_t XiaozhiActivationClient::fetchInfo(Info &out)
         return ret;
     }
 
+    char server_url[AI_SERVER_URL_SIZE];
+    ai_server_get_url(server_url, sizeof(server_url));
     std::string response;
     ret = performPost(
-              CONFIG_XIAOZHI_OTA_URL,
+              server_url,
               identity,
               body.c_str(),
               &response,
@@ -585,7 +588,9 @@ esp_err_t XiaozhiActivationClient::activate(
 #endif
     }
 
-    std::string url = CONFIG_XIAOZHI_OTA_URL;
+    char server_url[AI_SERVER_URL_SIZE];
+    ai_server_get_url(server_url, sizeof(server_url));
+    std::string url = server_url;
     if (!url.empty() && url.back() != '/') {
         url.push_back('/');
     }

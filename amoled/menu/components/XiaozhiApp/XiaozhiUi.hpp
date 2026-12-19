@@ -17,6 +17,14 @@ class XiaozhiUi {
 public:
     using ActionCallback = void (*)(void *context);
 
+    enum class Action : uint8_t {
+        Hidden,
+        Disabled,
+        Talk,      // empezar a grabar
+        Finish,    // terminar la grabación
+        Cancel,    // cortar la respuesta
+    };
+
     XiaozhiUi() = default;
     ~XiaozhiUi();
 
@@ -38,6 +46,7 @@ public:
     void clearChatMessages();
     void setEmotion(const char *emotion);
     void setActivation(const char *code, const char *message, bool visible);
+    void setAction(Action action);
 
     lv_obj_t *root() const
     {
@@ -61,12 +70,15 @@ private:
     lv_obj_t *_activation_message_label = nullptr;
     lv_obj_t *_subtitle_bar = nullptr;
     lv_obj_t *_subtitle_label = nullptr;
+    lv_obj_t *_action_button = nullptr;
+    lv_obj_t *_action_icon = nullptr;
 
     uint8_t *_font_data = nullptr;
     lv_font_t *_cbin_font = nullptr;
     const lv_font_t *_text_font = nullptr;
     const lv_font_t *_emoji_font = nullptr;
 
+    int _action = -1;
     bool _network_state_valid = false;
     bool _network_ready = false;
     bool _activation_state_valid = false;

@@ -226,6 +226,12 @@ private:
     char _activation_message[192] = {};
     char _chat_role[16] = {};
     char _chat_text[512] = {};
+    char _server_url[128] = {};         // servidor usado por la conexión actual
+    bool _server_error_shown = false;
+    std::atomic<uint32_t> _turn_rms_max{0};      // nivel de la grabación, para el registro
+    std::atomic<uint32_t> _turn_loud_frames{0};
+    bool _user_text_received = false;
+    TickType_t _processing_tick = 0;    // desde cuándo se espera la respuesta
     char _emotion[32] = {"neutral"};
 
     void createUi();

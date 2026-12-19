@@ -7,6 +7,8 @@
 #include "XiaozhiApp.hpp"
 #include "chat_history.h"
 #include "XiaozhiActivationClient.hpp"
+#include "ai_server.h"
+#include <math.h>
 #include "XiaozhiActivationPrompt.hpp"
 #include "XiaozhiAudioProcessor.hpp"
 #include "XiaozhiLocalization.hpp"
@@ -41,6 +43,7 @@ namespace esp_brookesia::apps {
 namespace {
 
 constexpr uint32_t RETRY_INTERVAL_MS = 5000;
+constexpr uint32_t RESPONSE_TIMEOUT_MS = 30000;
 constexpr uint32_t TRANSPORT_RECONNECT_FALLBACK_MS = 10000;
 constexpr uint32_t ACTIVATION_RETRY_INTERVAL_MS = 3000;
 constexpr uint32_t ACTIVATION_RETRY_MAX_MS = 10000;
@@ -51,6 +54,9 @@ constexpr uint32_t PLAYBACK_DRAIN_MS = 200;
 constexpr uint32_t PREROLL_QUEUE_TIMEOUT_MS = 5000;
 constexpr uint32_t PREROLL_ENCODE_TIMEOUT_MS = 15000;
 constexpr uint32_t UPLINK_FIRST_PACKET_TIMEOUT_MS = 3000;
+constexpr uint32_t TRANSCRIPTION_TIMEOUT_MS = 12000;
+constexpr int32_t VOICE_GAIN = 3;          // el servidor descarta la voz que llega baja
+constexpr uint32_t LOUD_FRAME_RMS = 800;   // umbral de voz del servidor
 constexpr uint32_t CONTROL_EVENT_POST_TIMEOUT_MS = 100;
 constexpr uint32_t LIFECYCLE_WAIT_MS = 10000;
 constexpr uint32_t PLAYBACK_IDLE_WAIT_MS = 1000;
@@ -652,6 +658,26 @@ void XiaozhiApp::refreshUi()
         ),
         state == State::ActivationRequired
     );
+
+    XiaozhiUi::Action action = XiaozhiUi::Action::Disabled;
+    switch (state) {
+    case State::Ready:
+        action = XiaozhiUi::Action::Talk;
+        break;
+    case State::Listening:
+        action = XiaozhiUi::Action::Finish;
+        break;
+    case State::Processing:
+    case State::Speaking:
+        action = XiaozhiUi::Action::Cancel;
+        break;
+    case State::ActivationRequired:
+        action = XiaozhiUi::Action::Hidden;
+        break;
+    default:
+        break;
+    }
+    _ui->setAction(action);
 }
 
 void XiaozhiApp::setState(State state)
@@ -907,6 +933,21 @@ void XiaozhiApp::controlLoop()
                 }
             }
             prepareIfDue();
+            if (_listen_mode == ListenMode::Manual &&
+                    _state.load() == State::Processing &&
+                    xTaskGetTickCount() - _processing_tick >=
+                        pdMS_TO_TICKS(
+                            _user_text_received ? RESPONSE_TIMEOUT_MS : TRANSCRIPTION_TIMEOUT_MS
+                        )) {
+                ESP_UTILS_LOGW("No Xiaozhi response after recording");
+                cancelManualConversation();
+                setChatMessage(
+                    XiaozhiClient::TextRole::Assistant,
+                    _user_text_received ?
+                        "El servidor no respondió. Prueba otra vez." :
+                        "No te escuché bien. Prueba otra vez, más cerca."
+                );
+            }
             TickType_t uplink_started = _uplink_started_tick.load();
             if (uplink_started != 0 &&
                     _state.load() == State::Listening &&
@@ -992,7 +1033,11 @@ void XiaozhiApp::handleControlEvent(const ControlEvent &event)
         if (_state.load() == State::ActivationRequired) {
             announceActivation(true);
         } else if (_state.load() == State::Ready) {
-            startListening(ListenMode::AutoStop);
+            clearConversationUi();
+            _turn_rms_max.store(0);
+            _turn_loud_frames.store(0);
+            _user_text_received = false;
+            startListening(ListenMode::Manual);
         } else if (_state.load() == State::Listening &&
                    _listen_mode == ListenMode::Manual) {
             finishListening();
@@ -1143,6 +1188,17 @@ void XiaozhiApp::handleControlEvent(const ControlEvent &event)
             setChatMessage(
                 static_cast<XiaozhiClient::TextRole>(event.role), event.text
             );
+            _processing_tick = xTaskGetTickCount();
+            _user_text_received = true;
+            if (_listen_mode == ListenMode::Manual &&
+                    _state.load() == State::Listening &&
+                    static_cast<XiaozhiClient::TextRole>(event.role) ==
+                        XiaozhiClient::TextRole::User) {
+                // The server already ended the sentence after a pause.
+                (void)stopUplink(false);
+                _awaiting_response = true;
+                setState(State::Processing);
+            }
             const char *history_role =
                 static_cast<XiaozhiClient::TextRole>(event.role) ==
                     XiaozhiClient::TextRole::Assistant ? "assistant" : "user";
@@ -1239,6 +1295,15 @@ void XiaozhiApp::handleControlEvent(const ControlEvent &event)
 void XiaozhiApp::handleAppVisible()
 {
     _visible.store(true);
+    if (_chat_started.load()) {
+        char server_url[sizeof(_server_url)];
+        ai_server_get_url(server_url, sizeof(server_url));
+        if (strcmp(server_url, _server_url) != 0) {
+            ESP_UTILS_LOGI("AI server changed; restarting transport");
+            closeChannel(true);
+            destroyChat();
+        }
+    }
     if (!_network_ready.load() || !isNetworkReady()) {
         setState(State::NetworkRequired);
     } else if (_activation_phase == ActivationPhase::WaitingForBinding ||
@@ -1335,6 +1400,8 @@ bool XiaozhiApp::prepareChat()
         _activation_phase == ActivationPhase::WaitingForBinding ||
         _activation_phase == ActivationPhase::BoundPendingSuccess;
     ScopedXiaozhiInfo service;
+    ai_server_get_url(_server_url, sizeof(_server_url));
+    ESP_UTILS_LOGI("AI server: %s", _server_url);
     esp_err_t ret = esp_xiaozhi_chat_get_info(&service.value);
     if (!canPrepare()) {
         return false;
@@ -1348,9 +1415,21 @@ bool XiaozhiApp::prepareChat()
             setState(State::ActivationRequired);
         } else {
             setError(ret, "Get Xiaozhi service information");
+            char text[sizeof(_server_url) + 96];
+            snprintf(
+                text, sizeof(text),
+                "No responde %s\nCámbialo en Settings > WiFi por celular",
+                _server_url
+            );
+            setChatMessage(XiaozhiClient::TextRole::Assistant, text);
+            _server_error_shown = true;
         }
         schedulePrepare(RETRY_INTERVAL_MS);
         return false;
+    }
+    if (_server_error_shown) {
+        _server_error_shown = false;
+        clearConversationUi();
     }
 
     if (service.value.has_activation_code ||
@@ -1748,8 +1827,13 @@ bool XiaozhiApp::ensureAudioReady()
             }
             uint32_t peak = 0;
             uint32_t absolute_sum = 0;
+            uint64_t square_sum = 0;
+            PcmFrame frame = {};
             for (size_t i = 0; i < sample_count; ++i) {
-                int32_t value = pcm[i];
+                int32_t value = pcm[i] * VOICE_GAIN;
+                value = value > INT16_MAX ? INT16_MAX : value < INT16_MIN ? INT16_MIN : value;
+                frame.samples[i] = static_cast<int16_t>(value);
+                square_sum += static_cast<uint64_t>(static_cast<int64_t>(value) * value);
                 uint32_t magnitude = static_cast<uint32_t>(
                     value < 0 ? -value : value
                 );
@@ -1758,9 +1842,16 @@ bool XiaozhiApp::ensureAudioReady()
             }
             _pcm_peak.store(peak);
             _pcm_mean_abs.store(absolute_sum / sample_count);
+            const uint32_t rms = static_cast<uint32_t>(
+                sqrtf(static_cast<float>(square_sum / sample_count))
+            );
+            if (rms > _turn_rms_max.load()) {
+                _turn_rms_max.store(rms);
+            }
+            if (rms >= LOUD_FRAME_RMS) {
+                _turn_loud_frames.fetch_add(1);
+            }
 
-            PcmFrame frame = {};
-            memcpy(frame.samples, pcm, sizeof(frame.samples));
             BaseType_t queued = xQueueSend(_pcm_queue, &frame, 0);
             if (queued != pdTRUE) {
                 PcmFrame oldest = {};
@@ -2383,8 +2474,10 @@ bool XiaozhiApp::startListening(ListenMode mode, const char *wake_word)
         ret = openAudioChannel();
         if (ret == ESP_OK && _audio_tx_mutex &&
                 xSemaphoreTake(_audio_tx_mutex, portMAX_DELAY) == pdTRUE) {
+            // "auto" also accepts an explicit stop. With "manual" the server
+            // answers twice when it detected the end of speech before the tap.
             ret = protocol->sendStartListening(
-                XiaozhiClient::ListeningMode::ManualStop
+                XiaozhiClient::ListeningMode::AutoStop
             );
             xSemaphoreGive(_audio_tx_mutex);
         } else if (ret == ESP_OK) {
@@ -2438,6 +2531,13 @@ void XiaozhiApp::finishListening()
         return;
     }
     esp_err_t ret = stopUplink(true);
+    ESP_UTILS_LOGI(
+        "Recording finished: frames=%lu, packets=%lu, rms_max=%lu, loud_ms=%lu",
+        static_cast<unsigned long>(_pcm_frames_captured.load()),
+        static_cast<unsigned long>(_opus_packets_sent.load()),
+        static_cast<unsigned long>(_turn_rms_max.load()),
+        static_cast<unsigned long>(_turn_loud_frames.load() * CHAT_FRAME_DURATION_MS)
+    );
     if (ret != ESP_OK) {
         closeChannel(true);
         destroyChat();
@@ -2448,6 +2548,7 @@ void XiaozhiApp::finishListening()
         return;
     }
     _awaiting_response = true;
+    _processing_tick = xTaskGetTickCount();
     setState(State::Processing);
 }
 
@@ -2472,7 +2573,28 @@ esp_err_t XiaozhiApp::stopUplink(bool notify_server)
 
 void XiaozhiApp::cancelManualConversation()
 {
-    closeChannel(true);
+    // Keep the connection open: closing it would force a slow reconnect.
+    setAudioModes(false, false);
+    _accept_playback.store(false);
+    _turn_generation.fetch_add(1);
+    esp_err_t ret = ESP_ERR_INVALID_STATE;
+    if (_audio_tx_mutex &&
+            xSemaphoreTake(_audio_tx_mutex, portMAX_DELAY) == pdTRUE) {
+        XiaozhiClient *protocol = _protocol.load();
+        if (protocol && _channel_state.load() == ChannelState::Open) {
+            ret = protocol->sendAbortSpeaking(XiaozhiClient::AbortReason::None);
+        }
+        xSemaphoreGive(_audio_tx_mutex);
+    }
+    if (ret != ESP_OK) {
+        closeChannel(false);
+    }
+    resetPlaybackBuffer(false);
+    _awaiting_response = false;
+    _tts_active = false;
+    _tts_stop_pending.store(false);
+    _drain_event_posted.store(false);
+    _listen_mode = ListenMode::None;
     clearConversationUi();
     setState(State::Ready);
     enterReadyAudioMode();
@@ -2604,7 +2726,7 @@ void XiaozhiApp::handlePlaybackDrained()
         _uplink_started_tick.store(xTaskGetTickCount());
         ESP_UTILS_LOGI("Listening resumed (mode=auto)");
     } else {
-        clearConversationUi();
+        // The last answer stays on screen until the next recording.
         _listen_mode = ListenMode::None;
         _awaiting_response = false;
         setState(State::Ready);
