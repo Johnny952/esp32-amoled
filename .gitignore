@@ -9,3 +9,13 @@ amoled/TamaPoke/
 # PlatformIO: build del cubo y herramientas descargadas (core_dir)
 firmware/.pio/
 .tools/
+
+# Menú propio (amoled/menu): build y componentes descargados (fijados en dependencies.lock)
+amoled/menu/build/
+amoled/menu/managed_components/
+amoled/menu/sdkconfig
+amoled/menu/sdkconfig.old
+amoled/menu/.cache/
+
+# Copias de la flash: pesan y contienen la clave del WiFi
+backup/**/*.bin

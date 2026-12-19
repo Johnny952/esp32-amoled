@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Configurar WiFi</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:480px;padding:20px;background:#0b0b0d;color:#fff;font:17px/1.45 system-ui,sans-serif}
+h1{font-size:24px;margin:8px 0 4px}
+p{color:#a7a7ad;margin:4px 0 16px}
+button,input{font:inherit;width:100%;min-height:52px;border-radius:12px;border:1px solid #3a3a3c;background:#242426;color:#fff;padding:12px 16px}
+button{cursor:pointer}
+button.main{background:#00a3da;border-color:#00a3da;font-weight:600;margin-top:12px}
+button.link{background:none;border:0;color:#4cc9f5}
+button:disabled{opacity:.5}
+#list button{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px;text-align:left}
+#list span:first-child{overflow-wrap:anywhere}
+#list span:last-child{color:#a7a7ad;white-space:nowrap;font-size:14px}
+label{display:block;margin:14px 0 6px}
+.row{display:flex;gap:8px}.row button{width:auto}
+#msg{margin-top:16px;padding:14px;border-radius:12px;background:#242426}
+#msg.ok{background:#12391f}#msg.bad{background:#4a1a1a}
+[hidden]{display:none!important}
+</style></head><body>
+<h1>Configurar WiFi</h1>
+<section id="pick">
+ <p>Elige tu red. El dispositivo solo ve redes de 2,4 GHz.</p>
+ <div id="list"></div>
+ <button class="link" id="rescan">Buscar de nuevo</button>
+ <button class="link" id="other">Escribir otra red</button>
+</section>
+<form id="form" hidden>
+ <label for="ssid">Red</label><input id="ssid" maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+ <div id="pwbox"><label for="pw">Contraseña</label>
+ <div class="row"><input id="pw" type="password" maxlength="64" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"><button type="button" id="show">Ver</button></div></div>
+ <button class="main" id="go">Conectar</button>
+ <button type="button" class="link" id="back">Volver a la lista</button>
+</form>
+<div id="msg" role="status" hidden></div>
+<script>
+const $=i=>document.getElementById(i);let timer,scanTimer,openNet=false;
+function msg(t,c){$('msg').textContent=t;$('msg').className=c||'';$('msg').hidden=!t}
+function pick(){clearTimeout(timer);$('form').hidden=true;$('pick').hidden=false;msg('')}
+function edit(s,open){openNet=!!open;$('ssid').value=s;$('ssid').readOnly=!!s;$('pw').value='';$('pwbox').hidden=openNet;
+ $('pick').hidden=true;$('form').hidden=false;$('go').disabled=false;msg('');(s?$('pw'):$('ssid')).focus()}
+async function nets(tries){clearTimeout(scanTimer);
+ try{const r=await(await fetch('/api/networks',{cache:'no-store'})).json();
+  $('list').textContent='';
+  for(const n of r.networks){const b=document.createElement('button'),a=document.createElement('span'),c=document.createElement('span');
+   a.textContent=n.ssid;c.textContent=(n.open?'Abierta · ':'')+(n.rssi>-60?'Buena':n.rssi>-75?'Media':'Débil');
+   b.append(a,c);b.onclick=()=>edit(n.ssid,n.open);$('list').append(b)}
+  if(r.scanning&&tries>0){if(!r.networks.length)$('list').textContent='Buscando redes…';scanTimer=setTimeout(()=>nets(tries-1),1500)}
+  else if(!r.networks.length)$('list').textContent='No se encontraron redes.';
+ }catch(e){if(tries>0)scanTimer=setTimeout(()=>nets(tries-1),1500);else $('list').textContent='Sin conexión con el dispositivo.'}}
+async function poll(n){
+ try{const s=await(await fetch('/api/status',{cache:'no-store'})).json();
+  if(s.state==='connected'){msg('Conectado a '+s.ssid+'. Ya puedes cerrar esta página.','ok');return}
+  if(s.state==='failed'){msg(s.error+'.','bad');$('go').disabled=false;return}
+ }catch(e){}
+ if(n<=0){msg('Mira la pantalla del dispositivo: ahí aparece el resultado.');$('go').disabled=false;return}
+ timer=setTimeout(()=>poll(n-1),1500)}
+$('rescan').onclick=async()=>{$('list').textContent='Buscando redes…';try{await fetch('/api/rescan',{method:'POST'})}catch(e){}scanTimer=setTimeout(()=>nets(8),1500)};
+$('other').onclick=()=>edit('',false);$('back').onclick=pick;
+$('show').onclick=()=>{const h=$('pw').type==='password';$('pw').type=h?'text':'password';$('show').textContent=h?'Ocultar':'Ver'};
+$('form').onsubmit=async e=>{e.preventDefault();const ssid=$('ssid').value,password=openNet?'':$('pw').value;
+ if(password&&password.length<8){msg('La contraseña debe tener al menos 8 caracteres.','bad');return}
+ $('go').disabled=true;msg('Conectando a '+ssid+'… El resultado también aparece en la pantalla del dispositivo.');
+ try{const r=await fetch('/api/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid,password})});
+  if(!r.ok){msg('Revisa el nombre de la red y la contraseña.','bad');$('go').disabled=false;return}
+ }catch(e){msg('Se perdió la conexión con el dispositivo. Inténtalo otra vez.','bad');$('go').disabled=false;return}
+ timer=setTimeout(()=>poll(20),1500)};
+nets(8);
+</script></body></html>
