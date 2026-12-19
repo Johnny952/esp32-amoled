@@ -1,0 +1,387 @@
+From 4ca248d61c5dd3e9480c660e66f8cac896bd9858 Mon Sep 17 00:00:00 2001
+From: Johnny952 <43966972+Johnny952@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 16:12:49 -0300
+Subject: [PATCH 1/2] =?UTF-8?q?1.75C:=20build=20multiboot=20junto=20al=20m?=
+ =?UTF-8?q?en=C3=BA=20de=20f=C3=A1brica=20y=20sprites=20comprimidos=20(TPZ?=
+ =?UTF-8?q?1)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Build opcional (-DBOARD_MULTIBOOT=1, requiere BOARD_AMOLED_175C) para correr
+TamaPoke en una partición "test" junto al firmware de fábrica de Waveshare,
+arrancado por un bootloader propio cuando PWR está pulsado al encender.
+
+- sdmon.cpp: los sprites TPZ1 ("TPZ1" + u32 tamaño + zlib de un TPK2) se
+  descomprimen en PSRAM con el inflador de la ROM. El estado del inflador va
+  al heap: tinfl_decompress_mem_to_mem() lo pondría en la pila del loop (8 KB).
+  Los TPK2 sin comprimir siguen funcionando.
+- board.h: con BOARD_MULTIBOOT los sprites viven en la partición "tpdata"
+  ("storage" es la del firmware de fábrica).
+- TamaPoke.ino: con BOARD_MULTIBOOT, BOOT doble guarda la partida y reinicia
+  al menú de fábrica.
+- boards/175c-multiboot/partitions.csv: particiones de fábrica sin mover,
+  tamapoke (test, 2 MB) y tpdata (LittleFS, 4 MB) por encima de 16 MB.
+- tools/compress_pack.py, tools/build_tpdata.sh: pack TPZ1 con verificación
+  de ida y vuelta; los 302 sprites pasan de 41,6 MB a 1,19 MB.
+- tools/build_175c.sh: PARTS_175C permite elegir la tabla de particiones.
+
+Sin flags, la build original de la 1.75 y la de la 1.75C no cambian.
+Probado en una 1.75C: arranque de ambos firmwares, montaje de tpdata,
+carga de sprites TPZ1 y vuelta al menú con BOOT doble.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_013Xj2arhCfHZsD7ZE9yfKCA
+---
+ TamaPoke.ino                         | 16 +++++-
+ board.h                              | 16 ++++++
+ boards/175c-multiboot/partitions.csv | 17 ++++++
+ sdmon.cpp                            | 52 +++++++++++++++++--
+ tools/build_175c.sh                  |  7 +--
+ tools/build_tpdata.sh                | 56 ++++++++++++++++++++
+ tools/compress_pack.py               | 78 ++++++++++++++++++++++++++++
+ 7 files changed, 234 insertions(+), 8 deletions(-)
+ create mode 100644 boards/175c-multiboot/partitions.csv
+ create mode 100755 tools/build_tpdata.sh
+ create mode 100755 tools/compress_pack.py
+
+diff --git a/TamaPoke.ino b/TamaPoke.ino
+index 98e771c..aa4f646 100644
+--- a/TamaPoke.ino
++++ b/TamaPoke.ino
+@@ -385,9 +385,21 @@ inline void flushUI() { gfx->flush(); }
+ void startTimePairing();  // 1.75C BOOT long press uses this; defined with the time-sync helpers
+ 
+ #if BOARD_AMOLED_175C
+-// BOOT double / long press. Double is still free (a resync hook can go here later).
+-// Long press is the physical equivalent of serial BTPAIR.
++// BOOT double / long press. Long press is the physical equivalent of serial BTPAIR.
++#if BOARD_MULTIBOOT
++// Volver al menú de fábrica: guarda la partida y reinicia. Sin PWR pulsado, el
++// bootloader multiboot arranca la app "factory".
++void bootDoublePress() {
++  Serial.println("BOOT double: guardando y volviendo al menu de fabrica");
++  pet.flushSave();
++  displaySetBrightness(0);
++  delay(50);
++  ESP.restart();
++}
++#else
++// Double is still free (a resync hook can go here later).
+ void bootDoublePress() { Serial.println("BOOT double: no action in this build"); }
++#endif
+ void bootLongPress() { startTimePairing(); }
+ #endif
+ 
+diff --git a/board.h b/board.h
+index ebe7f97..d054f90 100644
+--- a/board.h
++++ b/board.h
+@@ -15,6 +15,22 @@
+ #define BOARD_AMOLED_175C 0
+ #endif
+ 
++// Arranque doble en la 1.75C junto al menú de fábrica de Waveshare (-DBOARD_MULTIBOOT=1,
++// con boards/175c-multiboot/partitions.csv). Lo arranca un bootloader propio cuando PWR
++// está pulsado al encender. Cambios: los sprites viven en la partición "tpdata"
++// ("storage" es la del firmware de fábrica) y BOOT doble reinicia al menú.
++#ifndef BOARD_MULTIBOOT
++#define BOARD_MULTIBOOT 0
++#endif
++#if BOARD_MULTIBOOT && !BOARD_AMOLED_175C
++#error "BOARD_MULTIBOOT requiere BOARD_AMOLED_175C=1"
++#endif
++#if BOARD_MULTIBOOT
++#define SPRITE_PARTITION "tpdata"
++#else
++#define SPRITE_PARTITION "storage"
++#endif
++
+ // Guition / Sunton ESP32-S3-4848S040 (ST7701S RGB 480x480 + GT911, sin PMU/RTC/audio):
+ // se elige con el flag de compilacion BOARD_GUITION_4848S040 (-DBOARD_GUITION_4848S040).
+ // Sus pines y capacidades estan abajo; los de las Waveshare, en pin_config.h.
+diff --git a/boards/175c-multiboot/partitions.csv b/boards/175c-multiboot/partitions.csv
+new file mode 100644
+index 0000000..7c99dc1
+--- /dev/null
++++ b/boards/175c-multiboot/partitions.csv
+@@ -0,0 +1,17 @@
++# Tabla de particiones de arranque doble para ESP32-S3-Touch-AMOLED-1.75C (flash de 32 MB).
++# Las particiones de fábrica conservan nombre, tipo y offset exactos (imagen 20261031).
++# Único cambio en ellas: "factory" baja de 8 MB a 6 MB (la app oficial ocupa 5,4 MB).
++#
++# Name,     Type, SubType,  Offset,    Size
++nvsfactory, data, nvs,      0x9000,    0x32000
++nvs,        data, nvs,      0x3B000,   0xD2000
++otadata,    data, ota,      0x10D000,  0x2000
++phy_init,   data, phy,      0x10F000,  0x1000
++model,      data, spiffs,   0x110000,  0xF0000
++factory,    app,  factory,  0x200000,  6M
++# TamaPoke: subtipo "test" para que ninguna OTA (XiaoZhi) la elija como destino.
++tamapoke,   app,  test,     0x800000,  2M
++storage,    data, spiffs,   0xA00000,  6M
++# --- mitad superior (>16 MB): datos ---
++tpdata,     data, littlefs, 0x1000000, 4M
++# 0x1400000-0x2000000 (12 MB) libres para futuras apps/datos.
+diff --git a/sdmon.cpp b/sdmon.cpp
+index 8a257ed..aac4185 100644
+--- a/sdmon.cpp
++++ b/sdmon.cpp
+@@ -1,6 +1,7 @@
+ #include "sdmon.h"
+ #include "pin_config.h"
+ #include <FS.h>
++#include "miniz.h"  // inflador de la ROM (esp_rom), para los sprites TPZ1
+ #if BOARD_AMOLED_175C
+ #include <LittleFS.h>
+ static fs::FS &SpriteFS = LittleFS;
+@@ -20,6 +21,35 @@ bool sdReady = false;
+ bool sdDirty = false;
+ SdThumbs thumbs;
+ 
++// Descomprime un archivo TPZ1: "TPZ1" + u32 tamaño original (LE) + flujo zlib.
++// Usa el inflador de la ROM del ESP32-S3. Su estado (~11 KB) va al heap, no a la pila:
++// tinfl_decompress_mem_to_mem() lo pondría en la pila y desbordaría la del loop (8 KB).
++// Devuelve un buffer en PSRAM (lo libera el llamador) o nullptr si el archivo es inválido.
++static uint8_t *inflateTpz(const uint8_t *src, uint32_t size, uint32_t *rawOut) {
++  uint32_t raw;
++  memcpy(&raw, src + 4, 4);
++  if (raw < 7 || raw > 3UL * 1024 * 1024) return nullptr;
++  uint8_t *out = (uint8_t *)ps_malloc(raw);
++  tinfl_decompressor *d = (tinfl_decompressor *)malloc(sizeof(tinfl_decompressor));
++  if (!out || !d) {
++    free(out);
++    free(d);
++    return nullptr;
++  }
++  tinfl_init(d);
++  size_t inLen = size - 8, outLen = raw;
++  tinfl_status st = tinfl_decompress(d, src + 8, &inLen, out, out, &outLen,
++                                     TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
++  free(d);
++  if (st != TINFL_STATUS_DONE || outLen != raw) {
++    Serial.printf("TPZ1 invalido (estado %d, %u/%u bytes)\n", (int)st, (unsigned)outLen, (unsigned)raw);
++    free(out);
++    return nullptr;
++  }
++  *rawOut = raw;
++  return out;
++}
++
+ bool PmdMon::load(uint8_t dexNum, bool shiny) {
+   unload();
+   if (!sdReady) return false;
+@@ -36,12 +66,27 @@ bool PmdMon::load(uint8_t dexNum, bool shiny) {
+   uint32_t size = f.size();
+   if (size < 7 || size > 3UL * 1024 * 1024) { f.close(); return false; }
+   blob = (uint8_t *)ps_malloc(size);
+-  if (!blob || f.read(blob, size) != size || memcmp(blob, "TPK2", 4) != 0) {
++  if (!blob || f.read(blob, size) != size) {
+     if (blob) { free(blob); blob = nullptr; }
+     f.close();
+     return false;
+   }
+   f.close();
++  // TPZ1 = TPK2 comprimido con zlib (tools/compress_pack.py): se descomprime en PSRAM
++  // y el resto de la carga no cambia.
++  if (size >= 8 && memcmp(blob, "TPZ1", 4) == 0) {
++    uint32_t raw = 0;
++    uint8_t *out = inflateTpz(blob, size, &raw);
++    free(blob);
++    blob = out;
++    size = raw;
++    if (!blob) return false;
++  }
++  if (size < 7 || memcmp(blob, "TPK2", 4) != 0) {
++    free(blob);
++    blob = nullptr;
++    return false;
++  }
+ 
+   uint8_t nActs = blob[4];
+   memcpy(&palCount, blob + 5, 2);
+@@ -199,10 +244,11 @@ bool sdBegin() {
+ #if BOARD_AMOLED_175C
+   // Do not auto-format: a failed mount almost always means the LittleFS image
+   // has not been flashed yet, and formatting would wipe a later write.
+-  // Partition label "storage" matches boards/175c/partitions.csv. Mount at "/littlefs"
++  // Partition label SPRITE_PARTITION ("storage", or "tpdata" in the multiboot build)
++  // matches boards/175c[-multiboot]/partitions.csv. Mount at "/littlefs"
+   // (ESP-IDF VFS rejects "/") ; fs::FS paths like /mons/... are relative to
+   // that mount point, so SpriteFS.open() does not need a prefix.
+-  sdReady = LittleFS.begin(false, "/littlefs", 10, "storage");
++  sdReady = LittleFS.begin(false, "/littlefs", 10, SPRITE_PARTITION);
+   if (sdReady) {
+     Serial.printf("LittleFS montado: %llu KB usados de %llu KB\n",
+                   LittleFS.usedBytes() / 1024ULL, LittleFS.totalBytes() / 1024ULL);
+diff --git a/tools/build_175c.sh b/tools/build_175c.sh
+index d359f7c..7848aaf 100755
+--- a/tools/build_175c.sh
++++ b/tools/build_175c.sh
+@@ -18,7 +18,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ OUT="${TAMAPOKE_OUT:-${ROOT}/../out}"
+ EXTRA=""
+ FQBN="${FQBN_175C:-esp32:esp32:esp32s3:CDCOnBoot=cdc,FlashSize=32M,PSRAM=opi,PartitionScheme=custom}"
+-PARTS="${ROOT}/boards/175c/partitions.csv"
++# PARTS_175C permite otra tabla (p. ej. boards/175c-multiboot/partitions.csv).
++PARTS="${PARTS_175C:-${ROOT}/boards/175c/partitions.csv}"
+ 
+ while [[ $# -gt 0 ]]; do
+   case "$1" in
+@@ -55,5 +56,5 @@ if ! diff -q <(grep -v '^#' "$PARTS" | tr -d ' \r' | grep -v '^$') \
+   echo "Build used the wrong partition table ($BUILD/partitions.csv)" >&2
+   exit 1
+ fi
+-cp -f "${ROOT}/boards/175c/partitions.csv" "$OUT/partitions.csv"
+-echo "1.75C build OK -> $OUT (partitions: boards/175c/partitions.csv)"
++cp -f "$PARTS" "$OUT/partitions.csv"
++echo "1.75C build OK -> $OUT (partitions: ${PARTS#${ROOT}/})"
+diff --git a/tools/build_tpdata.sh b/tools/build_tpdata.sh
+new file mode 100755
+index 0000000..db61b86
+--- /dev/null
++++ b/tools/build_tpdata.sh
+@@ -0,0 +1,56 @@
++#!/usr/bin/env bash
++# Imagen LittleFS de la partición "tpdata" (build multiboot de la 1.75C):
++# los 151 sprites normales + los 151 shiny comprimidos en TPZ1, y thumbs.bin.
++#
++# Uso: tools/build_tpdata.sh [salida.bin]     (por defecto tools/build/tpdata.littlefs.bin)
++# El tamaño debe coincidir con "tpdata" en boards/175c-multiboot/partitions.csv.
++set -euo pipefail
++
++ROOT="$(cd "$(dirname "$0")/.." && pwd)"
++SRC="${ROOT}/tools/sdcard/mons"
++STAGING="${ROOT}/tools/build/tpdata_staging"
++OUT="${1:-${ROOT}/tools/build/tpdata.littlefs.bin}"
++PARTS="${ROOT}/boards/175c-multiboot/partitions.csv"
++BLOCK=4096
++PAGE=256
++
++# Tamaño de la partición, leído de la tabla para que no se desincronice.
++IMG_SIZE=$(awk -F, '$1 ~ /^ *tpdata *$/ {gsub(/ /,"",$5); print $5}' "$PARTS")
++[[ -n "$IMG_SIZE" ]] || { echo "No hay partición tpdata en $PARTS" >&2; exit 1; }
++case "$IMG_SIZE" in
++  *M) IMG_SIZE=$(( ${IMG_SIZE%M} * 1024 * 1024 )) ;;
++  *K) IMG_SIZE=$(( ${IMG_SIZE%K} * 1024 )) ;;
++  *)  IMG_SIZE=$(( IMG_SIZE )) ;;
++esac
++
++MKLITTLEFS="${MKLITTLEFS:-}"
++if [[ -z "${MKLITTLEFS}" ]]; then
++  for c in "${HOME}/.arduino15/packages/esp32/tools/mklittlefs/"*/mklittlefs "$(command -v mklittlefs || true)"; do
++    if [[ -x "$c" ]]; then MKLITTLEFS="$c"; break; fi
++  done
++fi
++[[ -x "${MKLITTLEFS}" ]] || { echo "mklittlefs no encontrado (instala el core ESP32 o define MKLITTLEFS=)" >&2; exit 1; }
++
++n_norm=$(ls "$SRC"/p[0-9][0-9][0-9].bin 2>/dev/null | wc -l)
++n_shiny=$(ls "$SRC"/ps[0-9][0-9][0-9].bin 2>/dev/null | wc -l)
++if (( n_norm != 151 )); then
++  echo "Faltan sprites normales en $SRC ($n_norm/151)" >&2
++  exit 1
++fi
++
++rm -rf "$STAGING"
++mkdir -p "$STAGING/mons" "$(dirname "$OUT")"
++python3 "${ROOT}/tools/compress_pack.py" "$SRC" "$STAGING/mons"
++python3 "${ROOT}/tools/compress_pack.py" --check "$SRC" "$STAGING/mons"
++
++bytes=$(du -sb "$STAGING" | awk '{print $1}')
++echo "Staging: ${n_norm} normales + ${n_shiny} shiny + thumbs, ${bytes} bytes (partición ${IMG_SIZE})"
++# LittleFS necesita margen para metadatos y para las escrituras del firmware (PUT por USB).
++if (( bytes * 10 >= IMG_SIZE * 8 )); then
++  echo "El pack ocupa más del 80 % de la partición tpdata" >&2
++  exit 1
++fi
++
++"${MKLITTLEFS}" -c "$STAGING" -b "$BLOCK" -p "$PAGE" -s "$IMG_SIZE" "$OUT"
++ls -l "$OUT"
++echo "Escrito $OUT"
+diff --git a/tools/compress_pack.py b/tools/compress_pack.py
+new file mode 100755
+index 0000000..1e83288
+--- /dev/null
++++ b/tools/compress_pack.py
+@@ -0,0 +1,78 @@
++#!/usr/bin/env python3
++"""Comprime el pack de sprites TPK2 al formato TPZ1 (para la build multiboot de la 1.75C).
++
++TPZ1 = b"TPZ1" + u32 tamaño del TPK2 original (little-endian) + flujo zlib del TPK2.
++El firmware (sdmon.cpp, inflateTpz) lo descomprime en PSRAM al cargar el sprite.
++Los sprites son índices de 8 bits casi todo transparentes: ~35x más pequeños.
++
++  python3 tools/compress_pack.py SRC DST        # p*.bin y ps*.bin de SRC -> DST
++  python3 tools/compress_pack.py --check DST    # descomprime todo y compara con SRC
++
++thumbs.bin se copia tal cual (lo lee otro cargador, y son solo ~170 KB).
++"""
++import os
++import shutil
++import struct
++import sys
++import zlib
++
++MAGIC_RAW = b'TPK2'
++MAGIC_Z = b'TPZ1'
++MAX_RAW = 3 * 1024 * 1024  # mismo límite que PmdMon::load()
++
++
++def compress(raw: bytes) -> bytes:
++    if raw[:4] != MAGIC_RAW:
++        raise ValueError('no es TPK2')
++    if len(raw) > MAX_RAW:
++        raise ValueError('TPK2 mayor que el límite del firmware')
++    return MAGIC_Z + struct.pack('<I', len(raw)) + zlib.compress(raw, 9)
++
++
++def decompress(z: bytes) -> bytes:
++    if z[:4] != MAGIC_Z:
++        raise ValueError('no es TPZ1')
++    (n,) = struct.unpack_from('<I', z, 4)
++    raw = zlib.decompress(z[8:])
++    if len(raw) != n:
++        raise ValueError(f'tamaño {len(raw)} != cabecera {n}')
++    return raw
++
++
++def sprite_files(src):
++    return sorted(f for f in os.listdir(src)
++                  if f.startswith('p') and f.endswith('.bin'))
++
++
++def main(argv):
++    if len(argv) == 4 and argv[1] == '--check':
++        src, dst = argv[2], argv[3]
++        files = sprite_files(src)
++        for f in files:
++            with open(os.path.join(src, f), 'rb') as a, open(os.path.join(dst, f), 'rb') as b:
++                if decompress(b.read()) != a.read():
++                    sys.exit(f'{f}: el contenido descomprimido no coincide')
++        print(f'OK: {len(files)} sprites verificados')
++        return
++    if len(argv) != 3:
++        sys.exit(__doc__)
++    src, dst = argv[1], argv[2]
++    os.makedirs(dst, exist_ok=True)
++    tin = tout = 0
++    files = sprite_files(src)
++    for f in files:
++        with open(os.path.join(src, f), 'rb') as fh:
++            raw = fh.read()
++        z = compress(raw)
++        with open(os.path.join(dst, f), 'wb') as fh:
++            fh.write(z)
++        tin += len(raw)
++        tout += len(z)
++    thumbs = os.path.join(src, 'thumbs.bin')
++    if os.path.exists(thumbs):
++        shutil.copyfile(thumbs, os.path.join(dst, 'thumbs.bin'))
++    print(f'{len(files)} sprites: {tin / 1e6:.1f} MB -> {tout / 1e6:.2f} MB')
++
++
++if __name__ == '__main__':
++    main(sys.argv)
+-- 
+2.43.0
+

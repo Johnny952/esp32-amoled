@@ -1,0 +1,334 @@
+From 0c3b0c3024f0ff0f126d8f953b9a5660a5983432 Mon Sep 17 00:00:00 2001
+From: Johnny952 <43966972+Johnny952@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 17:19:57 -0300
+Subject: [PATCH 2/2] =?UTF-8?q?1.75C=20multiboot:=20vuelta=20al=20men?=
+ =?UTF-8?q?=C3=BA=20con=20PWR=20y=20hora=20real=20al=20arrancar?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Un toque corto de PWR guarda y vuelve al menú (no con la pantalla
+  bloqueada). La vuelta deja la nota de arranque bootsel.
+- La fecha de relleno 2026-01-01 ya no cuenta como última hora real: la
+  primera hora buena aplicaba 14 días de ausencia a la mascota.
+- Zona horaria de Chile en la compilación multiboot.
+- Tabla de particiones del menú propio, sin lanzador.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ TamaPoke.ino                         | 24 ++++++++++---
+ boards/175c-multiboot/partitions.csv | 19 +++++-----
+ bootsel.h                            | 52 ++++++++++++++++++++++++++++
+ clockzone.cpp                        |  5 ++-
+ clockzone.h                          | 10 +++++-
+ screenlock.h                         | 19 +++++++---
+ test/test_pet.cpp                    | 13 +++++++
+ test/test_screenlock.cpp             | 16 +++++++++
+ 8 files changed, 139 insertions(+), 19 deletions(-)
+ create mode 100644 bootsel.h
+
+diff --git a/TamaPoke.ino b/TamaPoke.ino
+index aa4f646..0255f6f 100644
+--- a/TamaPoke.ino
++++ b/TamaPoke.ino
+@@ -51,6 +51,9 @@
+ #include "blit.h"
+ #include "power.h"
+ #include "bootbutton.h"
++#if BOARD_MULTIBOOT
++#include "bootsel.h"  // nota de arranque para el bootloader multiboot
++#endif
+ #include "screenlock.h"
+ #include "trainingcapture.h"
+ #include <Preferences.h>
+@@ -387,15 +390,18 @@ void startTimePairing();  // 1.75C BOOT long press uses this; defined with the t
+ #if BOARD_AMOLED_175C
+ // BOOT double / long press. Long press is the physical equivalent of serial BTPAIR.
+ #if BOARD_MULTIBOOT
+-// Volver al menú de fábrica: guarda la partida y reinicia. Sin PWR pulsado, el
+-// bootloader multiboot arranca la app "factory".
+-void bootDoublePress() {
+-  Serial.println("BOOT double: guardando y volviendo al menu de fabrica");
++// Volver al menú: guarda la partida, deja la nota "factory" en la
++// partición bootsel (bootsel.h) y reinicia. Sin nota, el bootloader abre
++// el menú igualmente.
++void returnToMenu() {
++  Serial.println("Guardando y volviendo al menu");
+   pet.flushSave();
+   displaySetBrightness(0);
++  if (!bootselWrite("factory")) Serial.println("bootsel no escrito");
+   delay(50);
+   ESP.restart();
+ }
++void bootDoublePress() { returnToMenu(); }
+ #else
+ // Double is still free (a resync hook can go here later).
+ void bootDoublePress() { Serial.println("BOOT double: no action in this build"); }
+@@ -424,7 +430,12 @@ void pollBootButton() {
+ // Poll every loop (not the old 250 ms PMU poll, which misses quick presses).
+ void pollPwrButton() {
+ #if BOARD_AMOLED_175C
+-  if (!pwrButton.update(digitalRead(PWR_SENSE_PIN) == PWR_SENSE_PRESSED, millis())) return;
++  const bool triple = pwrButton.update(digitalRead(PWR_SENSE_PIN) == PWR_SENSE_PRESSED, millis());
++#if BOARD_MULTIBOOT
++  // Un toque corto vuelve al menú; con la pantalla bloqueada se ignora (bolsillo).
++  if (pwrButton.takeSingle() && !screenLock.locked()) returnToMenu();
++#endif
++  if (!triple) return;
+   bool locked = screenLock.toggle();
+   // Discard both a partly-entered BOOT gesture and a finger already on the glass.
+   bootButton.begin(digitalRead(BOOT_BUTTON_PIN) == LOW, millis());
+@@ -739,6 +750,9 @@ void setup() {
+   pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
+   bootButton.begin(digitalRead(BOOT_BUTTON_PIN) == LOW, millis());
+   pwrButton.begin(digitalRead(PWR_SENSE_PIN) == PWR_SENSE_PRESSED, millis());
++#if BOARD_MULTIBOOT
++  Serial.println("PWR single: vuelve al menu");
++#endif
+   Serial.println("PWR GPIO3 active high: triple=lock/unlock gap=350ms tap<600ms debounce=25ms; hold 4s=hardware off");
+   Serial.println("BOOT GPIO0 ready: debounce=25ms single=mute");
+   trainingCaptureReady = touchOk && trainingCapture.begin(readTrainingTouch);
+diff --git a/boards/175c-multiboot/partitions.csv b/boards/175c-multiboot/partitions.csv
+index 7c99dc1..3be2fbf 100644
+--- a/boards/175c-multiboot/partitions.csv
++++ b/boards/175c-multiboot/partitions.csv
+@@ -1,17 +1,20 @@
+-# Tabla de particiones de arranque doble para ESP32-S3-Touch-AMOLED-1.75C (flash de 32 MB).
+-# Las particiones de fábrica conservan nombre, tipo y offset exactos (imagen 20261031).
+-# Único cambio en ellas: "factory" baja de 8 MB a 6 MB (la app oficial ocupa 5,4 MB).
+-#
++# Tabla de particiones de la ESP32-S3-Touch-AMOLED-1.75C (flash de 32 MB): menú propio + TamaPoke.
++# Hay tres copias iguales: amoled/menu, amoled/bootloader y TamaPoke/boards/175c-multiboot
++# (flash_multiboot.sh lo comprueba). La que se graba es la del bootloader.
+ # Name,     Type, SubType,  Offset,    Size
+ nvsfactory, data, nvs,      0x9000,    0x32000
++# Compartida por el menú y TamaPoke: WiFi, ajustes, frase de voz y partida.
+ nvs,        data, nvs,      0x3B000,   0xD2000
+ otadata,    data, ota,      0x10D000,  0x2000
+ phy_init,   data, phy,      0x10F000,  0x1000
++# Modelos ESP-SR de AIChats. Deben quedar por debajo de 16 MB (se leen con mmap).
+ model,      data, spiffs,   0x110000,  0xF0000
+-factory,    app,  factory,  0x200000,  6M
+-# TamaPoke: subtipo "test" para que ninguna OTA (XiaoZhi) la elija como destino.
++factory,    app,  factory,  0x200000,  0x5FF000
++# Nota "la próxima vez, abre X" (bootsel.h).
++bootsel,    data, 0x40,     0x7FF000,  0x1000
++# TamaPoke: subtipo "test", ninguna OTA lo elige como destino.
+ tamapoke,   app,  test,     0x800000,  2M
+ storage,    data, spiffs,   0xA00000,  6M
+-# --- mitad superior (>16 MB): datos ---
++# --- mitad superior (>16 MB): solo datos ---
+ tpdata,     data, littlefs, 0x1000000, 4M
+-# 0x1400000-0x2000000 (12 MB) libres para futuras apps/datos.
++# 0x1400000-0x2000000 (12 MB) libres.
+diff --git a/bootsel.h b/bootsel.h
+new file mode 100644
+index 0000000..df782c7
+--- /dev/null
++++ b/bootsel.h
+@@ -0,0 +1,52 @@
++// Nota de arranque "la próxima vez, abre X" entre las apps y el bootloader multiboot
++// (ESP32-S3-Touch-AMOLED-1.75C).
++//
++// Vive en la partición de datos "bootsel" (subtipo 0x40, 4 KB). Una app la escribe y
++// reinicia; el bootloader la lee, borra el sector (la nota vale una sola vez) y arranca
++// la partición app con esa etiqueta. Sector borrado (0xFF) = sin nota.
++//
++// Copia canónica: amoled/bootloader/bootloader_components/main/bootsel.h. Hay copias idénticas
++// en amoled/menu/components/TamaPokeLauncher/ y en TamaPoke; flash_multiboot.sh comprueba que
++// coinciden.
++#pragma once
++#include <stdint.h>
++#include <string.h>
++
++#define BOOTSEL_PART_LABEL   "bootsel"
++#define BOOTSEL_PART_SUBTYPE 0x40
++#define BOOTSEL_MAGIC        0x4C455342u  // "BSEL"
++#define BOOTSEL_LABEL_LEN    16           // como esp_partition_info_t.label
++
++typedef struct {
++  uint32_t magic;                  // BOOTSEL_MAGIC
++  char label[BOOTSEL_LABEL_LEN];   // etiqueta de la partición app, terminada en 0
++  uint32_t check;                  // ~magic ^ suma de label: descarta escrituras a medias
++} bootsel_record_t;
++
++static inline uint32_t bootsel_check(const bootsel_record_t *r) {
++  uint32_t s = ~r->magic;
++  for (int i = 0; i < BOOTSEL_LABEL_LEN; i++) s = (s << 5 | s >> 27) ^ (uint8_t)r->label[i];
++  return s;
++}
++
++static inline int bootsel_valid(const bootsel_record_t *r) {
++  return r->magic == BOOTSEL_MAGIC && memchr(r->label, 0, BOOTSEL_LABEL_LEN) != NULL &&
++         r->label[0] != 0 && r->check == bootsel_check(r);
++}
++
++#ifndef BOOTLOADER_BUILD
++// Lado de las apps (ESP-IDF / Arduino): escribe la nota. Devuelve 1 si quedó escrita.
++#include "esp_partition.h"
++static inline int bootselWrite(const char *label) {
++  const esp_partition_t *p = esp_partition_find_first(
++      ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)BOOTSEL_PART_SUBTYPE, BOOTSEL_PART_LABEL);
++  if (!p || strlen(label) >= BOOTSEL_LABEL_LEN) return 0;
++  bootsel_record_t r;
++  memset(&r, 0, sizeof(r));
++  r.magic = BOOTSEL_MAGIC;
++  strncpy(r.label, label, BOOTSEL_LABEL_LEN - 1);
++  r.check = bootsel_check(&r);
++  if (esp_partition_erase_range(p, 0, p->erase_size) != ESP_OK) return 0;
++  return esp_partition_write(p, 0, &r, sizeof(r)) == ESP_OK;
++}
++#endif
+diff --git a/clockzone.cpp b/clockzone.cpp
+index 11a5281..99475cf 100644
+--- a/clockzone.cpp
++++ b/clockzone.cpp
+@@ -18,6 +18,8 @@ static void applyZone(const char *tz) {
+ static const char *buildZone() {
+ #ifdef TAMAPOKE_TZ
+   return TAMAPOKE_TZ;
++#elif BOARD_MULTIBOOT
++  return "<-04>4<-03>,M9.1.6/24,M4.1.6/24";  // Chile, igual que el menú
+ #else
+   return "";
+ #endif
+@@ -76,7 +78,8 @@ static_assert(clockCtsUtc(clockCivilEpoch(2026, 7, 1, 12, 0, 0), -20, 4) ==
+               clockCivilEpoch(2026, 7, 1, 16, 0, 0), "CTS handles explicit DST");
+ static_assert(clockOfflineMinutes(1767225600, 1767225600, 0) == 0, "no epoch shift for TZ");
+ static_assert(clockOfflineMinutes(1767225600, 1767225900, 300000) == 0, "no live time counted twice");
+-static_assert(clockOfflineMinutes(1767225600, 1767226500, 300000) == 10, "only genuine offline minutes");
++static_assert(clockOfflineMinutes(1797000000, 1797000900, 300000) == 10, "only genuine offline minutes");
++static_assert(clockOfflineMinutes(1767225715, 1797709612, 0) == 0, "boot seed is not an absence");
+ static_assert(clockOfflineMinutes(1767225900, 1767225600, 1000) == 0, "backwards clock is not ageing");
+ 
+ bool clockZoneSelfTest() {
+diff --git a/clockzone.h b/clockzone.h
+index fbc6ec8..51c4008 100644
+--- a/clockzone.h
++++ b/clockzone.h
+@@ -54,11 +54,19 @@ constexpr uint32_t clockCtsUtc(uint32_t localCivilEpoch, int tz15, int dst15) {
+   const int64_t e = (int64_t)localCivilEpoch - (int64_t)(tz15 + dst15) * 900;
+   return e <= 0 || e > 0xFFFFFFFFLL ? 0 : (uint32_t)e;
+ }
++// Without a clock the game runs from a made-up date (kClockSeedEpoch) and saves it as
++// "last seen". That is not a real time: the first real one would look like months of
++// absence and age the pet by the maximum catch-up. 30 days leave room for play time.
++constexpr uint32_t kClockSeedEpoch = 1767225600u;  // 2026-01-01 00:00 UTC
++constexpr bool clockAnchorIsReal(uint32_t anchor) {
++  return anchor && (anchor < kClockSeedEpoch || anchor - kClockSeedEpoch >= 30u * 86400u);
++}
++
+ // Live time is already accounted by millis()/Pet::update. Only a real epoch
+ // advance beyond the running anchor is offline time (never a TZ offset).
+ constexpr uint32_t clockOfflineMinutes(uint32_t anchor, uint32_t now, uint32_t liveMs) {
+   const uint64_t expected = (uint64_t)anchor + liveMs / 1000;
+-  return anchor && now > expected ? (uint32_t)((now - expected) / 60) : 0;
++  return clockAnchorIsReal(anchor) && now > expected ? (uint32_t)((now - expected) / 60) : 0;
+ }
+ 
+ // A network or phone time is only believed inside a window: from the firmware's
+diff --git a/screenlock.h b/screenlock.h
+index fb5964b..a0f2a77 100644
+--- a/screenlock.h
++++ b/screenlock.h
+@@ -2,7 +2,8 @@
+ #include <stdint.h>
+ 
+ // PWR / SYS_OUT is active high on the 1.75C. Pure, wrap-safe state machine:
+-// only three completed short presses count; single/double/held presses do nothing.
++// update() reports three completed short presses. A lone short press is reported by
++// takeSingle() once the window for a next tap expires; double/held presses do nothing.
+ class PwrButton {
+  public:
+   static constexpr uint32_t DEBOUNCE_MS = 25;
+@@ -14,6 +15,12 @@ class PwrButton {
+     changed_ = down_ = released_ = now;
+     armed_ = !pressed;  // ignore a key already held at initialisation
+     count_ = 0;
++    single_ = false;
++  }
++  constexpr bool takeSingle() {
++    const bool single = single_;
++    single_ = false;
++    return single;
+   }
+   constexpr bool active() const { return raw_ || stable_ || count_; }
+ 
+@@ -26,7 +33,7 @@ class PwrButton {
+         return false;
+       }
+       if (stable_) {
+-        if (count_ && changed_ - released_ > GAP_MS) count_ = 0;
++        if (count_ && changed_ - released_ > GAP_MS) expire();
+         down_ = changed_;
+       } else if (changed_ - down_ >= TAP_MS) {
+         count_ = 0;
+@@ -38,11 +45,15 @@ class PwrButton {
+     // A held press cancels the entire sequence, not just this tap.
+     if (stable_ && raw_ && now - down_ >= TAP_MS) count_ = 0;
+     // Keep a possible next edge alive through its debounce interval.
+-    if (!stable_ && !raw_ && count_ && now - released_ > GAP_MS) count_ = 0;
++    if (!stable_ && !raw_ && count_ && now - released_ > GAP_MS) expire();
+     return false;
+   }
+  private:
+-  bool raw_ = false, stable_ = false, armed_ = true;
++  constexpr void expire() {
++    if (count_ == 1) single_ = true;
++    count_ = 0;
++  }
++  bool raw_ = false, stable_ = false, armed_ = true, single_ = false;
+   uint8_t count_ = 0;
+   uint32_t changed_ = 0, down_ = 0, released_ = 0;
+ };
+diff --git a/test/test_pet.cpp b/test/test_pet.cpp
+index 779db11..4f043f7 100644
+--- a/test/test_pet.cpp
++++ b/test/test_pet.cpp
+@@ -885,6 +885,19 @@ TEST(offline, tope_de_dos_semanas) {
+   CHECK_EQ(p.ageMinutes, (uint32_t)(14u * 24 * 60));
+ }
+ 
++TEST(offline, la_fecha_de_relleno_no_cuenta_como_ausencia) {
++  // Sin reloj la partida corre desde 2026-01-01; la primera hora real no es un año fuera.
++  Pet p;
++  makePet(p, 4);
++  setStats(p, 80, 80, 80, 100);
++  p.setClock(1767225600u + 115);
++  p.syncClock(1797709612u);
++  CHECK_EQ(p.ageMinutes, (uint32_t)0);
++  CHECK_EQ(p.fullness, (uint8_t)80);
++  p.syncClock(1797709612u + 600);  // desde ahí, el tiempo fuera cuenta normal
++  CHECK_EQ(p.ageMinutes, (uint32_t)10);
++}
++
+ TEST(offline, menos_de_dos_minutos_no_hace_nada) {
+   Pet p;
+   makePet(p, 4);
+diff --git a/test/test_screenlock.cpp b/test/test_screenlock.cpp
+index f59142a..7209bee 100644
+--- a/test/test_screenlock.cpp
++++ b/test/test_screenlock.cpp
+@@ -72,3 +72,19 @@ TEST(ScreenLock, WrapAndRelockHint) {
+   l.frameShown(t + 10000);
+   CHECK(!l.blank(t + 10599)); CHECK(l.blank(t + 10600));
+ }
++TEST(ScreenLock, LonePressIsReportedOnceAfterTheTapWindow) {
++  B b; b.begin(false, 0);
++  CHECK(!tap(b, 100)); CHECK(!b.takeSingle());               // could still become a triple
++  CHECK(!b.update(false, 200 + B::GAP_MS + 1));
++  CHECK(b.takeSingle()); CHECK(!b.takeSingle());
++}
++TEST(ScreenLock, DoubleTripleAndHeldAreNotSingle) {
++  B d; d.begin(false, 0);
++  tap(d, 100); tap(d, 300); d.update(false, 1000); CHECK(!d.takeSingle());
++  B t; t.begin(false, 0);
++  tap(t, 100); tap(t, 300); CHECK(tap(t, 500)); t.update(false, 1200); CHECK(!t.takeSingle());
++  B h; h.begin(false, 0);
++  tap(h, 100, 700); h.update(false, 1500); CHECK(!h.takeSingle());
++  B boot; boot.begin(true, 0);                               // still held from the power-on press
++  edge(boot, false, 100); boot.update(false, 1000); CHECK(!boot.takeSingle());
++}
+-- 
+2.43.0
+

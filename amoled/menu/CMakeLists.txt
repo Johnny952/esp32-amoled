@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
 
+# Ajustes propios de cada uno, sin versionar.
+set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults")
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.local")
+    list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.local")
+endif()
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(esp32-s3-touch-amoled-brookesia)
 

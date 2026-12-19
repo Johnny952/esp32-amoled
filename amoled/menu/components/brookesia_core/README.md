@@ -1,3 +1,7 @@
+> **Copia recortada de 0.6.0-beta2 para este proyecto.** Se quitaron la interfaz de altavoz, el marco de IA, los servicios,
+> las pruebas, la documentación y los estilos e imágenes para otras pantallas. Los enlaces a `docs/` de este texto son del
+> [original](https://github.com/espressif/esp-brookesia).
+
 # Brookesia-Core (Preview)
 
 * [中文版本](./README_CN.md)

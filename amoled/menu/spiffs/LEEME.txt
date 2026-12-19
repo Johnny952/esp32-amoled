@@ -1,0 +1,1 @@
+Archivos que se copian a la partición "storage". Esta carpeta debe existir para compilar el menú.

@@ -5,7 +5,8 @@
 # El bootloader y la tabla de particiones son los de flash_multiboot.sh.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; B="$HERE/menu/build"; PORT="${PORT:-/dev/ttyACM2}"
-MAC="00:00:00:00:00:00"
+[ -f "$HERE/local.env" ] && . "$HERE/local.env"
+[ -n "${MAC:-}" ] || { echo "Falta la MAC de la placa: ver docs/COMPILAR.md" >&2; exit 1; }
 APP=esp32-s3-touch-amoled-brookesia.bin
 [ -f "$B/$APP" ] || { echo "Falta compilar: IDF=v5.5.4 amoled/docker/idf.sh amoled/menu build"; exit 1; }
 udevadm info -q property -n "$PORT" | grep -q "^ID_SERIAL=.*$MAC" || { echo "$PORT no es la placa AMOLED ($MAC)"; exit 1; }

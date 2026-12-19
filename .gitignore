@@ -2,20 +2,18 @@
 amoled/out/
 amoled/bootloader/build/
 amoled/bootloader/sdkconfig.old
-
-# TamaPoke es un repositorio git propio (rama amoled-multiboot); ver amoled/README.md
-amoled/TamaPoke/
-
-# PlatformIO: build del cubo y herramientas descargadas (core_dir)
-firmware/.pio/
-.tools/
-
-# Menú propio (amoled/menu): build y componentes descargados (fijados en dependencies.lock)
 amoled/menu/build/
 amoled/menu/managed_components/
 amoled/menu/sdkconfig
 amoled/menu/sdkconfig.old
 amoled/menu/.cache/
 
-# Copias de la flash: pesan y contienen la clave del WiFi
-backup/**/*.bin
+# Datos de cada placa y servidor (ver docs/COMPILAR.md)
+amoled/local.env
+amoled/menu/sdkconfig.local
+
+# Repositorio aparte; nuestros cambios están en amoled/tamapoke-patches (ver docs/COMPILAR.md)
+amoled/TamaPoke/
+
+# Copias de la flash: contienen la clave del WiFi. No subir nunca.
+backup/

@@ -14,7 +14,8 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PORT="${PORT:-/dev/ttyACM2}"
-MAC="00:00:00:00:00:00"
+[ -f "$HERE/local.env" ] && . "$HERE/local.env"
+[ -n "${MAC:-}" ] || { echo "Falta la MAC de la placa: ver docs/COMPILAR.md" >&2; exit 1; }
 
 BL="$HERE/bootloader/build/bootloader/bootloader.bin"
 PT="$HERE/bootloader/build/partition_table/partition-table.bin"
